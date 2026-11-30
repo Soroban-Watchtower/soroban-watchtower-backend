@@ -13,6 +13,7 @@
     "replay-failed-events": "tsx src/ingest/replay.ts",
     "prune-failed-events": "tsx src/ingest/prune.ts",
     "simulate": "tsx src/simulate.ts",
+    "pretest": "prisma generate",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
