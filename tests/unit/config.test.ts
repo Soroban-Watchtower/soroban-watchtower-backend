@@ -1,5 +1,8 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, it, expect } from 'vitest';
-import { loadConfig, envSchema } from '../../src/config/env.js';
+import { loadConfig, loadEnvFiles, envSchema } from '../../src/config/env.js';
 
 describe('Configuration & Environment Validation (Zod)', () => {
   const validMockEnv = {
@@ -93,5 +96,46 @@ describe('Configuration & Environment Validation (Zod)', () => {
       ENCRYPTION_KEY: 'g'.repeat(64), // 'g' is not valid hex
     };
     expect(() => loadConfig(nonHexKeyEnv)).toThrowError(/ENCRYPTION_KEY must be a valid hexadecimal string/);
+  });
+
+  describe('Environment File Resolution (.env.test vs .env)', () => {
+    it('should load .env.test before .env when NODE_ENV is test', () => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'watchtower-env-test-'));
+      const testKey = '__WATCHTOWER_ENV_TEST_KEY__';
+      const fallbackKey = '__WATCHTOWER_ENV_FALLBACK_KEY__';
+
+      try {
+        fs.writeFileSync(path.join(tmpDir, '.env'), `${testKey}=from_dev\n${fallbackKey}=dev_default\n`);
+        fs.writeFileSync(path.join(tmpDir, '.env.test'), `${testKey}=from_test\n`);
+
+        const result = loadEnvFiles('test', tmpDir);
+
+        expect(result.loadedFiles).toEqual(['.env.test', '.env']);
+        expect(process.env[testKey]).toBe('from_test');
+        expect(process.env[fallbackKey]).toBe('dev_default');
+      } finally {
+        delete process.env[testKey];
+        delete process.env[fallbackKey];
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
+
+    it('should ignore .env.test and load only .env when NODE_ENV is not test', () => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'watchtower-env-dev-'));
+      const testKey = '__WATCHTOWER_ENV_DEV_KEY__';
+
+      try {
+        fs.writeFileSync(path.join(tmpDir, '.env'), `${testKey}=from_dev\n`);
+        fs.writeFileSync(path.join(tmpDir, '.env.test'), `${testKey}=from_test\n`);
+
+        const result = loadEnvFiles('development', tmpDir);
+
+        expect(result.loadedFiles).toEqual(['.env']);
+        expect(process.env[testKey]).toBe('from_dev');
+      } finally {
+        delete process.env[testKey];
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
   });
 });

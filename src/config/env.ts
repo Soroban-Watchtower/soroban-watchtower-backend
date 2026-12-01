@@ -1,8 +1,35 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import dotenv from 'dotenv';
 import { z } from 'zod';
 
-// Load variables from .env file if present
-dotenv.config();
+/**
+ * Loads environment variables from `.env.test` when `NODE_ENV === 'test'` (if present),
+ * falling back to `.env` for any remaining unset defaults.
+ */
+export function loadEnvFiles(
+  nodeEnv: string | undefined = process.env.NODE_ENV,
+  cwd: string = process.cwd()
+): { loadedFiles: string[] } {
+  const loadedFiles: string[] = [];
+  const envTestPath = path.resolve(cwd, '.env.test');
+  const envDefaultPath = path.resolve(cwd, '.env');
+
+  if (nodeEnv === 'test' && fs.existsSync(envTestPath)) {
+    dotenv.config({ path: envTestPath });
+    loadedFiles.push('.env.test');
+  }
+
+  if (fs.existsSync(envDefaultPath)) {
+    dotenv.config({ path: envDefaultPath });
+    loadedFiles.push('.env');
+  }
+
+  return { loadedFiles };
+}
+
+// Load variables from .env.test (when NODE_ENV === 'test') and/or .env if present
+loadEnvFiles();
 
 /**
  * Zod validation schema for all environment variables.
