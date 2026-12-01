@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { FastifyReply, FastifyRequest } from 'fastify';
 import { PrismaClient } from '@prisma/client';
+import { config } from '../../config/env.js';
 import { ApiKeyIdentity, ApiKeyScope } from '../../types/index.js';
 import { prisma as defaultPrisma } from '../../db/client.js';
 import { authFailuresTotal } from '../../observability/metrics.js';
@@ -78,7 +79,7 @@ export async function authenticateApiKey(
   rawKey: string,
   options: AuthenticateKeyOptions = {}
 ): Promise<ApiKeyIdentity | null> {
-  const masterKey = options.masterApiKey || process.env.MASTER_API_KEY;
+  const masterKey = options.masterApiKey || config.MASTER_API_KEY;
 
   // 1. Check Master Key (Bypasses DB, grants full wildcard scope)
   if (masterKey && rawKey.trim() === masterKey.trim()) {
@@ -161,7 +162,7 @@ export function requireAuth(options: RequireAuthOptions = {}) {
     const effectiveMasterKey =
       options.masterApiKey ||
       serverAuthConfig?.masterApiKey ||
-      process.env.MASTER_API_KEY;
+      config.MASTER_API_KEY;
 
     const rawKey = extractApiKey(request);
 

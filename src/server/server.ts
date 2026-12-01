@@ -31,6 +31,21 @@ export interface ServerOptions {
   masterApiKey?: string;
 }
 
+function resolveCorsOrigin(corsOrigin?: string): boolean | string | string[] {
+  const trimmed = corsOrigin?.trim();
+  if (!trimmed || trimmed === 'true' || trimmed === '*') {
+    return true;
+  }
+  if (trimmed === 'false') {
+    return false;
+  }
+  const origins = trimmed
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  return origins.length === 1 ? origins[0] : origins;
+}
+
 /**
  * Builds and configures the production Fastify application instance.
  */
@@ -48,7 +63,7 @@ export async function buildServer(options: ServerOptions = {}): Promise<FastifyI
 
   // 1. Core Security & Middleware Plugins
   await fastify.register(cors, {
-    origin: true,
+    origin: resolveCorsOrigin(config.CORS_ORIGIN),
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     credentials: true,
   });

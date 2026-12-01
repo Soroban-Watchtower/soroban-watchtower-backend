@@ -43,6 +43,24 @@ describe('Configuration & Environment Validation (Zod)', () => {
     expect(config.POLL_INTERVAL_MS).toBe(5000);
     expect(config.MAX_EVENTS_PER_BATCH).toBe(100);
     expect(config.LOG_LEVEL).toBe('info');
+    expect(config.DEFENDER_SECRET_KEY).toBeUndefined();
+    expect(config.MASTER_API_KEY).toBeUndefined();
+    expect(config.CORS_ORIGIN).toBeUndefined();
+  });
+
+  it('should parse optional Defender, Master API Key, and CORS settings when provided', () => {
+    const extendedEnv = {
+      ...validMockEnv,
+      DEFENDER_SECRET_KEY: 'SDUMMYSECRETKEYREPLACEWITHREALGUARDIANKEY56CHARSXXXX',
+      MASTER_API_KEY: 'wt_master_test_secret_key',
+      CORS_ORIGIN: 'https://dashboard.watchtower.io,http://localhost:3000',
+    };
+
+    const config = loadConfig(extendedEnv);
+
+    expect(config.DEFENDER_SECRET_KEY).toBe(extendedEnv.DEFENDER_SECRET_KEY);
+    expect(config.MASTER_API_KEY).toBe(extendedEnv.MASTER_API_KEY);
+    expect(config.CORS_ORIGIN).toBe(extendedEnv.CORS_ORIGIN);
   });
 
   it('should throw descriptive error when DATABASE_URL is missing', () => {

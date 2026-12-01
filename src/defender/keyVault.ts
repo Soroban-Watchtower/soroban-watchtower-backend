@@ -1,4 +1,5 @@
 import { Keypair } from '@stellar/stellar-sdk';
+import { config } from '../config/env.js';
 import { logger } from '../observability/logger.js';
 import { decrypt } from '../db/encryption.js';
 
@@ -18,9 +19,10 @@ export class DefenderKeyVault {
 
   constructor(options: KeyVaultOptions = {}) {
     const rawSecret =
-      options.secretKey ||
-      process.env.DEFENDER_SECRET_KEY ||
-      (options.encryptedSecretKey ? this.decryptSecret(options.encryptedSecretKey) : undefined);
+      options.secretKey ??
+      (options.encryptedSecretKey
+        ? this.decryptSecret(options.encryptedSecretKey)
+        : config.DEFENDER_SECRET_KEY);
 
     if (rawSecret && rawSecret.trim()) {
       try {

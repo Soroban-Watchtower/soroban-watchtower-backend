@@ -33,6 +33,11 @@ export const envSchema = z.object({
   POLL_INTERVAL_MS: z.coerce.number().int().positive().default(5000),
   MAX_EVENTS_PER_BATCH: z.coerce.number().int().positive().default(100),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+
+  // Optional Automated Defender, API Gateway & CORS configuration
+  DEFENDER_SECRET_KEY: z.string().optional(),
+  MASTER_API_KEY: z.string().optional(),
+  CORS_ORIGIN: z.string().optional(),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;
