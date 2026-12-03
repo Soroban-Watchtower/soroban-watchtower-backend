@@ -1,9 +1,54 @@
 import { FastifyInstance, FastifyPluginAsync } from 'fastify';
-import { prisma } from '../db/client.js';
+import { PrismaClient } from '@prisma/client';
+import { Redis } from 'ioredis';
+import { prisma as defaultPrisma } from '../db/client.js';
 import { createCursorManager } from '../ingest/cursorManager.js';
+import { parseRedisConnection } from '../queue/alertQueue.js';
+import { config } from '../config/env.js';
 
-export const healthRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) => {
-  const cursorManager = createCursorManager();
+export interface RedisPingable {
+  ping(): Promise<string>;
+}
+
+export interface HealthRoutesOptions {
+  redisClient?: RedisPingable;
+  prismaClient?: PrismaClient;
+}
+
+export const healthRoutes: FastifyPluginAsync<HealthRoutesOptions> = async (
+  fastify: FastifyInstance,
+  options: HealthRoutesOptions = {}
+) => {
+  const prisma = options.prismaClient || defaultPrisma;
+  const cursorManager = createCursorManager(prisma);
+  let internalRedis: Redis | null = null;
+
+  const getRedisClient = (): RedisPingable => {
+    if (options.redisClient) {
+      return options.redisClient;
+    }
+
+    if (!internalRedis || internalRedis.status === 'end') {
+      internalRedis = new Redis({
+        ...parseRedisConnection(config.REDIS_URL),
+        lazyConnect: true,
+        connectTimeout: 2000,
+        maxRetriesPerRequest: 0,
+        retryStrategy: () => null,
+      });
+      // Prevent unhandled EventEmitter 'error' crashes when Redis is offline; ping() catches failures
+      internalRedis.on('error', () => {});
+    }
+
+    return internalRedis;
+  };
+
+  fastify.addHook('onClose', async () => {
+    if (internalRedis) {
+      internalRedis.disconnect();
+      internalRedis = null;
+    }
+  });
 
   /**
    * Basic process health check.
@@ -35,7 +80,7 @@ export const healthRoutes: FastifyPluginAsync = async (fastify: FastifyInstance)
   });
 
   /**
-   * Kubernetes Readiness Probe: Verifies database connectivity and calculates poller lag.
+   * Kubernetes Readiness Probe: Verifies database, Redis, and poller connectivity.
    */
   fastify.get('/readyz', async (_request, reply) => {
     const checks: Record<string, { status: 'healthy' | 'unhealthy'; error?: string; latencyMs?: number }> = {};
@@ -57,7 +102,26 @@ export const healthRoutes: FastifyPluginAsync = async (fastify: FastifyInstance)
       };
     }
 
-    // 2. Ingestion Lag Status Check
+    // 2. Redis Connectivity Check (Alert Queue & Cooldown Manager)
+    const redisStart = performance.now();
+    try {
+      const pong = await getRedisClient().ping();
+      if (pong !== 'PONG') {
+        throw new Error(`Unexpected Redis PING response: ${pong}`);
+      }
+      checks.redis = {
+        status: 'healthy',
+        latencyMs: Math.round(performance.now() - redisStart),
+      };
+    } catch (redisErr: any) {
+      isReady = false;
+      checks.redis = {
+        status: 'unhealthy',
+        error: redisErr.message,
+      };
+    }
+
+    // 3. Ingestion Lag Status Check
     try {
       const activeContracts = await prisma.contract.findMany({
         where: { active: true },

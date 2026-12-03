@@ -1,6 +1,7 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { FastifyInstance } from 'fastify';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import Fastify, { FastifyInstance } from 'fastify';
 import { buildServer } from '../../src/server/server.js';
+import { healthRoutes } from '../../src/server/healthRoutes.js';
 import { REQUEST_ID_HEADER } from '../../src/observability/requestId.js';
 
 describe('Fastify REST API Server & Health Routes (src/server)', () => {
@@ -90,5 +91,79 @@ describe('Fastify REST API Server & Health Routes (src/server)', () => {
     expect(body.status).toBe(404);
     expect(body.title).toBe('Not Found');
     expect(body.instance).toBe('/non-existent-route');
+  });
+
+  describe('/readyz Readiness Probe (PostgreSQL + Redis)', () => {
+    it('should return 200 ready when both PostgreSQL and Redis are healthy', async () => {
+      const app = Fastify();
+      const mockPrisma = {
+        $queryRaw: vi.fn().mockResolvedValue([{ 1: 1 }]),
+        contract: { findMany: vi.fn().mockResolvedValue([]) },
+      } as any;
+      const mockRedis = {
+        ping: vi.fn().mockResolvedValue('PONG'),
+      };
+
+      await app.register(healthRoutes, { prismaClient: mockPrisma, redisClient: mockRedis });
+
+      const response = await app.inject({ method: 'GET', url: '/readyz' });
+      expect(response.statusCode).toBe(200);
+
+      const body = JSON.parse(response.body);
+      expect(body.status).toBe('ready');
+      expect(body.checks.database.status).toBe('healthy');
+      expect(body.checks.redis.status).toBe('healthy');
+      expect(typeof body.checks.redis.latencyMs).toBe('number');
+      expect(mockRedis.ping).toHaveBeenCalledTimes(1);
+
+      await app.close();
+    });
+
+    it('should return 503 not_ready when Redis ping fails even if PostgreSQL is healthy', async () => {
+      const app = Fastify();
+      const mockPrisma = {
+        $queryRaw: vi.fn().mockResolvedValue([{ 1: 1 }]),
+        contract: { findMany: vi.fn().mockResolvedValue([]) },
+      } as any;
+      const mockRedis = {
+        ping: vi.fn().mockRejectedValue(new Error('ECONNREFUSED 127.0.0.1:6379')),
+      };
+
+      await app.register(healthRoutes, { prismaClient: mockPrisma, redisClient: mockRedis });
+
+      const response = await app.inject({ method: 'GET', url: '/readyz' });
+      expect(response.statusCode).toBe(503);
+
+      const body = JSON.parse(response.body);
+      expect(body.status).toBe('not_ready');
+      expect(body.checks.database.status).toBe('healthy');
+      expect(body.checks.redis.status).toBe('unhealthy');
+      expect(body.checks.redis.error).toContain('ECONNREFUSED');
+
+      await app.close();
+    });
+
+    it('should return 503 not_ready when PostgreSQL fails even if Redis is healthy', async () => {
+      const app = Fastify();
+      const mockPrisma = {
+        $queryRaw: vi.fn().mockRejectedValue(new Error('PostgreSQL connection refused')),
+        contract: { findMany: vi.fn().mockResolvedValue([]) },
+      } as any;
+      const mockRedis = {
+        ping: vi.fn().mockResolvedValue('PONG'),
+      };
+
+      await app.register(healthRoutes, { prismaClient: mockPrisma, redisClient: mockRedis });
+
+      const response = await app.inject({ method: 'GET', url: '/readyz' });
+      expect(response.statusCode).toBe(503);
+
+      const body = JSON.parse(response.body);
+      expect(body.status).toBe('not_ready');
+      expect(body.checks.database.status).toBe('unhealthy');
+      expect(body.checks.redis.status).toBe('healthy');
+
+      await app.close();
+    });
   });
 });

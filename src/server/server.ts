@@ -11,7 +11,7 @@ import { metrics, httpRequestsTotal, httpRequestDuration } from '../observabilit
 import { requestIdPlugin } from '../observability/requestId.js';
 import { handleFastifyError } from './errorHandlers.js';
 
-import { healthRoutes } from './healthRoutes.js';
+import { healthRoutes, RedisPingable } from './healthRoutes.js';
 import { contractRoutes } from './routes/contracts.js';
 import { ruleRoutes } from './routes/rules.js';
 import { channelRoutes } from './routes/channels.js';
@@ -29,6 +29,7 @@ export interface ServerOptions {
   enableAuth?: boolean;
   streamBus?: StreamBus;
   masterApiKey?: string;
+  redisClient?: RedisPingable;
 }
 
 function resolveCorsOrigin(corsOrigin?: string): boolean | string | string[] {
@@ -166,7 +167,7 @@ export async function buildServer(options: ServerOptions = {}): Promise<FastifyI
     masterApiKey: options.masterApiKey,
   });
 
-  await fastify.register(healthRoutes);
+  await fastify.register(healthRoutes, { redisClient: options.redisClient });
   await fastify.register(contractRoutes);
   await fastify.register(ruleRoutes);
   await fastify.register(channelRoutes);
