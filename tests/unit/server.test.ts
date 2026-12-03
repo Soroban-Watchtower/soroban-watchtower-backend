@@ -25,7 +25,7 @@ describe('Fastify REST API Server & Health Routes (src/server)', () => {
     expect(response.statusCode).toBe(200);
     const body = JSON.parse(response.body);
     expect(body.status).toBe('ok');
-    expect(body.service).toBe('soroban-watchdog-backend');
+    expect(body.service).toBe('soroban-watchtower-backend');
     expect(typeof body.uptime).toBe('number');
   });
 
@@ -38,6 +38,7 @@ describe('Fastify REST API Server & Health Routes (src/server)', () => {
     expect(response.statusCode).toBe(200);
     const body = JSON.parse(response.body);
     expect(body.status).toBe('alive');
+    expect(body.service).toBe('soroban-watchtower-backend');
     expect(body.memory).toBeDefined();
     expect(typeof body.memory.heapUsedMb).toBe('number');
   });

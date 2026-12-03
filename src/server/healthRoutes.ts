@@ -15,6 +15,8 @@ export interface HealthRoutesOptions {
   prismaClient?: PrismaClient;
 }
 
+const SERVICE_NAME = 'soroban-watchtower-backend';
+
 export const healthRoutes: FastifyPluginAsync<HealthRoutesOptions> = async (
   fastify: FastifyInstance,
   options: HealthRoutesOptions = {}
@@ -56,7 +58,7 @@ export const healthRoutes: FastifyPluginAsync<HealthRoutesOptions> = async (
   fastify.get('/healthz', async (_request, reply) => {
     return reply.status(200).send({
       status: 'ok',
-      service: 'soroban-watchdog-backend',
+      service: SERVICE_NAME,
       uptime: process.uptime(),
       timestamp: new Date().toISOString(),
     });
@@ -69,6 +71,7 @@ export const healthRoutes: FastifyPluginAsync<HealthRoutesOptions> = async (
     const memory = process.memoryUsage();
     return reply.status(200).send({
       status: 'alive',
+      service: SERVICE_NAME,
       uptimeSeconds: Math.floor(process.uptime()),
       memory: {
         heapUsedMb: Math.round(memory.heapUsed / 1024 / 1024),
