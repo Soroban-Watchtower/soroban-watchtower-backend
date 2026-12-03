@@ -218,6 +218,7 @@ model ActionExecution {
 
   @@index([contractId, status])
   @@index([ruleId, createdAt])
+  @@index([status])
 }
 
 model ApiKey {
