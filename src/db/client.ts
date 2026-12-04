@@ -48,7 +48,11 @@ export const prisma: PrismaClient =
  */
 export async function disconnectPrisma(): Promise<void> {
   if (global.__prismaClient) {
-    await global.__prismaClient.$disconnect();
+    try {
+      await global.__prismaClient.$disconnect();
+    } finally {
+      global.__prismaClient = undefined;
+    }
   }
 }
 
