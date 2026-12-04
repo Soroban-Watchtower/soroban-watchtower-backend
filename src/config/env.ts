@@ -59,6 +59,7 @@ export const envSchema = z.object({
   // Ingestion settings
   POLL_INTERVAL_MS: z.coerce.number().int().positive().default(5000),
   MAX_EVENTS_PER_BATCH: z.coerce.number().int().positive().default(100),
+  MONITOR_CONTRACT_ID: z.string().trim().optional(),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
 
   // Optional Automated Defender, API Gateway & CORS configuration

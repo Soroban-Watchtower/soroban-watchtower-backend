@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { IngestionPoller } from '../../src/ingest/poller.js';
+import { IngestionPoller, DEFAULT_TESTNET_USDC } from '../../src/ingest/poller.js';
 
 describe('IngestionPoller Workflow', () => {
   it('should query with startLedger = latest - offset when no cursor exists', async () => {
@@ -382,6 +382,30 @@ describe('IngestionPoller Workflow', () => {
       expect(standardShards.length).toBe(2);
       const totalInStandard = standardShards.reduce((acc, s) => acc + s.contractIds.size, 0);
       expect(totalInStandard).toBe(4);
+    });
+  });
+
+  describe('Configurable Default Monitor Contract', () => {
+    it('should use configured defaultContractId (single or comma-separated) when contractIds is omitted', () => {
+      const pollerSingle = new IngestionPoller({
+        defaultContractId: 'C_CUSTOM_VAULT_1',
+        dynamicSync: false,
+      });
+      expect(pollerSingle.getMonitoredContracts()).toEqual(['C_CUSTOM_VAULT_1']);
+
+      const pollerMulti = new IngestionPoller({
+        defaultContractId: 'C_CUSTOM_1, C_CUSTOM_2',
+        dynamicSync: false,
+      });
+      expect(pollerMulti.getMonitoredContracts()).toEqual(['C_CUSTOM_1', 'C_CUSTOM_2']);
+    });
+
+    it('should fall back to DEFAULT_TESTNET_USDC when both contractIds and defaultContractId/MONITOR_CONTRACT_ID are empty', () => {
+      const poller = new IngestionPoller({
+        defaultContractId: '',
+        dynamicSync: false,
+      });
+      expect(poller.getMonitoredContracts()).toEqual([DEFAULT_TESTNET_USDC]);
     });
   });
 });

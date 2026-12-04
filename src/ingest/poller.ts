@@ -25,6 +25,7 @@ export const MAX_SOROBAN_BATCH_CHUNK = 5;
 
 export interface PollerOptions {
   contractIds?: string[];
+  defaultContractId?: string;
   pollIntervalMs?: number;
   batchSize?: number;
   startLedgerOffset?: number;
@@ -128,11 +129,18 @@ export class IngestionPoller {
     this.highVolumeContractIds = new Set(options.highVolumeContractIds || []);
     this.onEventsPersisted = options.onEventsPersisted;
 
-    // Seed initial monitored contracts
+    // Seed initial monitored contracts (explicit contractIds > defaultContractId / config.MONITOR_CONTRACT_ID > DEFAULT_TESTNET_USDC)
+    const configuredContractIds = (options.defaultContractId ?? config.MONITOR_CONTRACT_ID ?? '')
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean);
+
     const initialContracts =
       options.contractIds && options.contractIds.length > 0
         ? options.contractIds
-        : [process.env.MONITOR_CONTRACT_ID || DEFAULT_TESTNET_USDC];
+        : configuredContractIds.length > 0
+          ? configuredContractIds
+          : [DEFAULT_TESTNET_USDC];
 
     for (const cId of initialContracts) {
       if (cId) this.monitoredContracts.add(cId);
