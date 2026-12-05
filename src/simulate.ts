@@ -194,7 +194,11 @@ export async function runSimulation(options: SimulationOptions = {}): Promise<Si
   // PHASE 2: Ingestion Worker Reads Stellar Testnet
   // -------------------------------------------------------------------
   log('\n▶ PHASE 2: Ingestion Worker Reading Stellar Testnet RPC...');
-  const rpcClient = new SorobanRpcClient({ rpcUrl: config.SOROBAN_RPC_URL });
+  const rpcClient = new SorobanRpcClient({
+    rpcUrl: config.SOROBAN_RPC_URL,
+    requestTimeoutMs: 5000,
+    backoff: { maxRetries: 1, initialDelayMs: 500 },
+  });
 
   let testnetLedger = 1234567;
   try {

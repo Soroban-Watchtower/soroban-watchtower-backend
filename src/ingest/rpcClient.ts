@@ -1,5 +1,66 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { rpc } from '@stellar/stellar-sdk';
 import { config } from '../config/env.js';
+
+export const DEFAULT_RPC_TIMEOUT_MS = 15000;
+
+const activeRpcSignal = new AsyncLocalStorage<AbortSignal>();
+let axiosInterceptorInstalled = false;
+
+/**
+ * Installs a single request interceptor on Stellar SDK's shared AxiosClient
+ * so every outbound Soroban RPC request carries an AbortSignal timeout guard.
+ */
+function ensureAxiosTimeoutInterceptor(): void {
+  if (axiosInterceptorInstalled || !rpc.AxiosClient?.interceptors?.request) {
+    return;
+  }
+
+  axiosInterceptorInstalled = true;
+  rpc.AxiosClient.interceptors.request.use((reqConfig) => {
+    if (!reqConfig.signal) {
+      reqConfig.signal = activeRpcSignal.getStore() ?? AbortSignal.timeout(DEFAULT_RPC_TIMEOUT_MS);
+    }
+    if (!reqConfig.timeout) {
+      reqConfig.timeout = DEFAULT_RPC_TIMEOUT_MS;
+    }
+    return reqConfig;
+  });
+}
+
+/**
+ * Races an async operation against an AbortSignal so hung transports abort cleanly.
+ */
+async function withAbortTimeout<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    throw signal.reason instanceof Error
+      ? signal.reason
+      : new Error('RPC request timed out');
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(
+        signal.reason instanceof Error
+          ? signal.reason
+          : new Error('RPC request aborted due to timeout')
+      );
+    };
+
+    signal.addEventListener('abort', onAbort, { once: true });
+
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      }
+    );
+  });
+}
 
 export interface RpcBackoffOptions {
   maxRetries?: number;
@@ -20,6 +81,7 @@ export interface SorobanRpcClientOptions {
   rpcUrl?: string;
   backoff?: RpcBackoffOptions;
   serverInstance?: rpc.Server;
+  requestTimeoutMs?: number;
 }
 
 /**
@@ -28,6 +90,15 @@ export interface SorobanRpcClientOptions {
  */
 export function isRetryableRpcError(error: any): boolean {
   if (!error) return false;
+
+  if (
+    error.name === 'TimeoutError' ||
+    error.name === 'AbortError' ||
+    error.name === 'CanceledError' ||
+    error.code === 'ERR_CANCELED'
+  ) {
+    return true;
+  }
 
   const status = error.status || error.statusCode || error.response?.status;
   if (status === 429 || (status >= 500 && status <= 599)) {
@@ -48,6 +119,7 @@ export function isRetryableRpcError(error: any): boolean {
     message.includes('econnrefused') ||
     message.includes('etimedout') ||
     message.includes('timeout') ||
+    message.includes('aborted') ||
     message.includes('socket hang up') ||
     message.includes('fetch failed') ||
     message.includes('bad gateway') ||
@@ -88,10 +160,13 @@ export function calculateBackoffDelay(
 export class SorobanRpcClient {
   public readonly server: rpc.Server;
   public readonly rpcUrl: string;
+  public readonly requestTimeoutMs: number;
   private readonly backoffConfig: Required<RpcBackoffOptions>;
 
   constructor(options: SorobanRpcClientOptions = {}) {
+    ensureAxiosTimeoutInterceptor();
     this.rpcUrl = options.rpcUrl || config.SOROBAN_RPC_URL;
+    this.requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_RPC_TIMEOUT_MS;
     this.server = options.serverInstance || new rpc.Server(this.rpcUrl, { allowHttp: true });
 
     this.backoffConfig = {
@@ -104,19 +179,23 @@ export class SorobanRpcClient {
   }
 
   /**
-   * Executes an asynchronous RPC operation with exponential backoff on retryable errors.
+   * Executes an asynchronous RPC operation with an AbortSignal timeout guard
+   * and exponential backoff on retryable errors.
    */
   public async executeWithRetry<T>(
     operationName: string,
-    operation: () => Promise<T>,
+    operation: (signal: AbortSignal) => Promise<T>,
     customBackoff?: RpcBackoffOptions
   ): Promise<T> {
     const opts = { ...this.backoffConfig, ...customBackoff };
     let attempt = 0;
 
     while (true) {
+      const signal = AbortSignal.timeout(this.requestTimeoutMs);
       try {
-        return await operation();
+        return await activeRpcSignal.run(signal, () =>
+          withAbortTimeout(operation(signal), signal)
+        );
       } catch (error: any) {
         attempt++;
 

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
+  DEFAULT_RPC_TIMEOUT_MS,
   isRetryableRpcError,
   calculateBackoffDelay,
   SorobanRpcClient,
@@ -29,6 +30,8 @@ describe('SorobanRpcClient & Resilience Logic', () => {
       expect(isRetryableRpcError(new Error('socket hang up'))).toBe(true);
       expect(isRetryableRpcError(new Error('ETIMEDOUT'))).toBe(true);
       expect(isRetryableRpcError(new Error('fetch failed'))).toBe(true);
+      expect(isRetryableRpcError(new DOMException('The operation was aborted due to timeout', 'TimeoutError'))).toBe(true);
+      expect(isRetryableRpcError({ name: 'CanceledError', code: 'ERR_CANCELED', message: 'canceled' })).toBe(true);
     });
 
     it('should return false for non-retryable 4xx client errors', () => {
@@ -173,6 +176,40 @@ describe('SorobanRpcClient & Resilience Logic', () => {
         filters: [{ type: 'contract', contractIds: ['CA3D5...'] }],
         limit: 100,
       });
+    });
+  });
+
+  describe('AbortSignal Timeout Guard', () => {
+    it('should default requestTimeoutMs to 15000ms', () => {
+      const client = createRpcClient({ serverInstance: {} as any });
+      expect(DEFAULT_RPC_TIMEOUT_MS).toBe(15000);
+      expect(client.requestTimeoutMs).toBe(15000);
+    });
+
+    it('should abort and retry a hanging RPC operation after requestTimeoutMs using AbortSignal.timeout', async () => {
+      let receivedSignal: AbortSignal | undefined;
+      const hangingServer = {
+        getLatestLedger: vi.fn().mockImplementation(
+          () => new Promise(() => {}) // never resolves
+        ),
+      } as any;
+
+      const client = new SorobanRpcClient({
+        serverInstance: hangingServer,
+        requestTimeoutMs: 30,
+        backoff: { initialDelayMs: 1, maxRetries: 1, jitter: false },
+      });
+
+      const opSpy = vi.fn().mockImplementation((signal: AbortSignal) => {
+        receivedSignal = signal;
+        return hangingServer.getLatestLedger();
+      });
+
+      await expect(client.executeWithRetry('hangingOp', opSpy)).rejects.toThrow(/timeout|aborted/i);
+      expect(receivedSignal).toBeInstanceOf(AbortSignal);
+      expect(receivedSignal?.aborted).toBe(true);
+      // 1 initial attempt + 1 retry = 2 calls
+      expect(opSpy).toHaveBeenCalledTimes(2);
     });
   });
 });
