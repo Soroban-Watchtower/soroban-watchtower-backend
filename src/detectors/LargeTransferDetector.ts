@@ -4,7 +4,7 @@ import {
   DetectionResult,
   Severity,
 } from '../types/index.js';
-import { parseSacEvent } from '../decoder/eventDecoder.js';
+import { parseSacEvent, DEFAULT_SAC_SYMBOL } from '../decoder/eventDecoder.js';
 
 /**
  * LargeTransferDetector (Stateless Rule)
@@ -117,6 +117,7 @@ export class LargeTransferDetector implements DetectorPlugin {
         message: `Transfer of ${formattedAmount} exceeded configured threshold of ${formattedThreshold} on contract ${event.contractId}`,
         metadata: {
           contractId: event.contractId,
+          symbol: sacEvent?.symbol || DEFAULT_SAC_SYMBOL,
           amount: formattedAmount,
           threshold: formattedThreshold,
           from: from ?? 'unknown',

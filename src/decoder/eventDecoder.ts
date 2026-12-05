@@ -36,6 +36,8 @@ export interface EventMetadata {
   type?: 'contract' | 'system' | 'diagnostic';
 }
 
+export const DEFAULT_SAC_SYMBOL = 'NATIVE';
+
 /**
  * Parsed SAC (Stellar Asset Contract / SEP-41) token event structure.
  */
@@ -44,7 +46,32 @@ export interface SacEventPayload {
   from?: string;
   to?: string;
   admin?: string;
+  symbol?: string;
   amount?: bigint;
+}
+
+/**
+ * Normalizes a SAC asset/symbol value into a non-empty token symbol.
+ * Handles Stellar `"CODE:ISSUER"` strings, `"native"`, and empty/blank strings.
+ */
+export function resolveSacTokenSymbol(rawSymbol?: unknown): string {
+  if (rawSymbol === undefined || rawSymbol === null) {
+    return DEFAULT_SAC_SYMBOL;
+  }
+
+  const trimmed = String(rawSymbol).trim();
+  if (!trimmed || trimmed.toLowerCase() === 'native') {
+    return DEFAULT_SAC_SYMBOL;
+  }
+
+  const colonIndex = trimmed.indexOf(':');
+  const symbolPart = colonIndex >= 0 ? trimmed.slice(0, colonIndex).trim() : trimmed;
+
+  if (!symbolPart || symbolPart.toLowerCase() === 'native') {
+    return DEFAULT_SAC_SYMBOL;
+  }
+
+  return symbolPart;
 }
 
 /**
@@ -405,6 +432,29 @@ function decodeDiagnosticEvent(
  */
 export const decodeEvent = decodeSorobanEvent;
 
+function extractOptionalSacSymbol(
+  event: DecodedSorobanEvent,
+  topicIndex: number
+): string | undefined {
+  if (event.topics.length > topicIndex) {
+    return resolveSacTokenSymbol(event.topics[topicIndex]);
+  }
+  if (event.data && typeof event.data === 'object' && 'symbol' in event.data) {
+    return resolveSacTokenSymbol((event.data as any).symbol);
+  }
+  return undefined;
+}
+
+function extractSacAmount(data: any): bigint {
+  if (typeof data === 'bigint') {
+    return data;
+  }
+  if (data && typeof data === 'object' && 'amount' in data) {
+    return typeof data.amount === 'bigint' ? data.amount : BigInt(data.amount ?? 0);
+  }
+  return BigInt(data ?? 0);
+}
+
 /**
  * Helper to inspect and extract structured SAC (Stellar Asset Contract) token events (SEP-41).
  * Detects 'transfer', 'mint', 'clawback', and 'burn' events and returns clean domain fields.
@@ -418,38 +468,43 @@ export function parseSacEvent(event: DecodedSorobanEvent): SacEventPayload | nul
   }
 
   const action = String(event.topics[0]);
+  const amount = extractSacAmount(event.data);
 
   switch (action) {
     case 'transfer': {
-      // Topics: ['transfer', from: Address, to: Address]
-      // Data: amount (i128)
+      // Topics: ['transfer', from: Address, to: Address, asset?: String]
       const from = event.topics[1] ? String(event.topics[1]) : undefined;
       const to = event.topics[2] ? String(event.topics[2]) : undefined;
-      const amount = typeof event.data === 'bigint' ? event.data : BigInt(event.data ?? 0);
-      return { action: 'transfer', from, to, amount };
+      const symbol = extractOptionalSacSymbol(event, 3);
+      return symbol !== undefined
+        ? { action: 'transfer', from, to, symbol, amount }
+        : { action: 'transfer', from, to, amount };
     }
     case 'mint': {
-      // Topics: ['mint', admin: Address, to: Address]
-      // Data: amount (i128)
+      // Topics: ['mint', admin: Address, to: Address, asset?: String]
       const admin = event.topics[1] ? String(event.topics[1]) : undefined;
       const to = event.topics[2] ? String(event.topics[2]) : undefined;
-      const amount = typeof event.data === 'bigint' ? event.data : BigInt(event.data ?? 0);
-      return { action: 'mint', admin, to, amount };
+      const symbol = extractOptionalSacSymbol(event, 3);
+      return symbol !== undefined
+        ? { action: 'mint', admin, to, symbol, amount }
+        : { action: 'mint', admin, to, amount };
     }
     case 'clawback': {
-      // Topics: ['clawback', admin: Address, from: Address]
-      // Data: amount (i128)
+      // Topics: ['clawback', admin: Address, from: Address, asset?: String]
       const admin = event.topics[1] ? String(event.topics[1]) : undefined;
       const from = event.topics[2] ? String(event.topics[2]) : undefined;
-      const amount = typeof event.data === 'bigint' ? event.data : BigInt(event.data ?? 0);
-      return { action: 'clawback', admin, from, amount };
+      const symbol = extractOptionalSacSymbol(event, 3);
+      return symbol !== undefined
+        ? { action: 'clawback', admin, from, symbol, amount }
+        : { action: 'clawback', admin, from, amount };
     }
     case 'burn': {
-      // Topics: ['burn', from: Address]
-      // Data: amount (i128)
+      // Topics: ['burn', from: Address, asset?: String]
       const from = event.topics[1] ? String(event.topics[1]) : undefined;
-      const amount = typeof event.data === 'bigint' ? event.data : BigInt(event.data ?? 0);
-      return { action: 'burn', from, amount };
+      const symbol = extractOptionalSacSymbol(event, 2);
+      return symbol !== undefined
+        ? { action: 'burn', from, symbol, amount }
+        : { action: 'burn', from, amount };
     }
     default:
       return null;

@@ -10,6 +10,8 @@ import {
   decodeScVal,
   decodeTopic,
   parseSacEvent,
+  resolveSacTokenSymbol,
+  DEFAULT_SAC_SYMBOL,
   RawSorobanRpcEvent,
 } from '../../src/decoder/eventDecoder.js';
 
@@ -305,6 +307,46 @@ describe('Soroban XDR Event Decoder (src/decoder/eventDecoder)', () => {
         from: accountAddressStr,
         amount: 1000000000n,
       });
+    });
+
+    it('falls back to NATIVE when SAC transfer symbol/asset topic decodes to empty string or native', () => {
+      const amount = 2500000000n;
+      const hi = amount >> 64n;
+      const lo = amount & ((1n << 64n) - 1n);
+
+      const makeEvent = (assetVal: xdr.ScVal): RawSorobanRpcEvent => ({
+        id: '0001234567-0000000005-0000000000',
+        contractId: contractAddressStr,
+        type: 'contract',
+        ledger: 1234567,
+        ledgerClosedAt: '2026-10-23T12:15:00Z',
+        txHash: '1122334455',
+        topic: [
+          xdr.ScVal.scvSymbol('transfer').toXDR('base64'),
+          new Address(accountAddressStr).toScVal().toXDR('base64'),
+          new Address(recipientAddressStr).toScVal().toXDR('base64'),
+          assetVal.toXDR('base64'),
+        ],
+        value: xdr.ScVal.scvI128(
+          new xdr.Int128Parts({ hi: new xdr.Int64(hi), lo: new xdr.Uint64(lo) })
+        ).toXDR('base64'),
+      });
+
+      const emptyAssetEvent = decodeSorobanEvent(makeEvent(xdr.ScVal.scvString('')));
+      expect(parseSacEvent(emptyAssetEvent)?.symbol).toBe(DEFAULT_SAC_SYMBOL);
+
+      const nativeAssetEvent = decodeSorobanEvent(makeEvent(xdr.ScVal.scvString('native')));
+      expect(parseSacEvent(nativeAssetEvent)?.symbol).toBe('NATIVE');
+
+      const usdcAssetEvent = decodeSorobanEvent(
+        makeEvent(xdr.ScVal.scvString(`USDC:${accountAddressStr}`))
+      );
+      expect(parseSacEvent(usdcAssetEvent)?.symbol).toBe('USDC');
+
+      expect(resolveSacTokenSymbol('')).toBe('NATIVE');
+      expect(resolveSacTokenSymbol('   ')).toBe('NATIVE');
+      expect(resolveSacTokenSymbol(`:${accountAddressStr}`)).toBe('NATIVE');
+      expect(resolveSacTokenSymbol('XLM')).toBe('XLM');
     });
   });
 
