@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
+import { xdr } from '@stellar/stellar-sdk';
 import { FailedEventManager } from '../../src/ingest/failedEventManager.js';
+import { replayFailedEvents } from '../../src/ingest/replay.js';
 
 describe('Dead-Letter Failed Event Manager (src/ingest/failedEventManager)', () => {
   it('should quarantine failed events with error stack and status PENDING', async () => {
@@ -69,5 +71,65 @@ describe('Dead-Letter Failed Event Manager (src/ingest/failedEventManager)', () 
         }),
       })
     );
+  });
+
+  describe('replayFailedEvents summary return', () => {
+    it('should return zeroed summary when no pending failed events exist', async () => {
+      const mockFailedManager = {
+        getPendingFailedEvents: vi.fn().mockResolvedValue([]),
+      } as any;
+      const mockCursorManager = {} as any;
+
+      const summary = await replayFailedEvents({
+        batchSize: 10,
+        failedManager: mockFailedManager,
+        cursorManager: mockCursorManager,
+      });
+
+      expect(mockFailedManager.getPendingFailedEvents).toHaveBeenCalledWith(10);
+      expect(summary).toEqual({ total: 0, succeeded: 0, failed: 0 });
+    });
+
+    it('should return exact total, succeeded, and failed counts after replaying events', async () => {
+      const validPayload = {
+        id: '500-1-0',
+        contractId: 'C123',
+        type: 'contract',
+        ledger: 500,
+        ledgerClosedAt: '2026-10-23T12:00:00Z',
+        txHash: '0xabc',
+        topic: [xdr.ScVal.scvSymbol('ping').toXDR('base64')],
+        value: xdr.ScVal.scvSymbol('pong').toXDR('base64'),
+      };
+
+      const mockFailedManager = {
+        getPendingFailedEvents: vi.fn().mockResolvedValue([
+          { id: 'fail-ok', contractId: 'C123', eventId: '500-1-0', rawPayload: validPayload },
+          { id: 'fail-err', contractId: 'C123', eventId: '500-2-0', rawPayload: validPayload },
+        ]),
+        markResolved: vi.fn().mockResolvedValue({}),
+        recordReplayFailure: vi.fn().mockResolvedValue({}),
+      } as any;
+
+      const mockCursorManager = {
+        saveEventsAndCursor: vi
+          .fn()
+          .mockResolvedValueOnce(undefined)
+          .mockRejectedValueOnce(new Error('DB write timeout')),
+      } as any;
+
+      const summary = await replayFailedEvents({
+        batchSize: 25,
+        failedManager: mockFailedManager,
+        cursorManager: mockCursorManager,
+      });
+
+      expect(summary).toEqual({ total: 2, succeeded: 1, failed: 1 });
+      expect(mockFailedManager.markResolved).toHaveBeenCalledWith('fail-ok');
+      expect(mockFailedManager.recordReplayFailure).toHaveBeenCalledWith(
+        'fail-err',
+        expect.any(Error)
+      );
+    });
   });
 });
