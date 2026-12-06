@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { xdr } from '@stellar/stellar-sdk';
 import { FailedEventManager } from '../../src/ingest/failedEventManager.js';
 import { replayFailedEvents } from '../../src/ingest/replay.js';
+import { pruneFailedEvents } from '../../src/ingest/prune.js';
 
 describe('Dead-Letter Failed Event Manager (src/ingest/failedEventManager)', () => {
   it('should quarantine failed events with error stack and status PENDING', async () => {
@@ -130,6 +131,46 @@ describe('Dead-Letter Failed Event Manager (src/ingest/failedEventManager)', () 
         'fail-err',
         expect.any(Error)
       );
+    });
+  });
+
+  describe('pruneFailedEvents minimum retention day guard', () => {
+    it('should clamp --days=0 and negative values to at least 1 day', async () => {
+      const mockFailedManager = {
+        prune: vi.fn().mockResolvedValue(4),
+      } as any;
+
+      const countZero = await pruneFailedEvents({
+        argv: ['--days=0'],
+        failedManager: mockFailedManager,
+      });
+      expect(countZero).toBe(4);
+      expect(mockFailedManager.prune).toHaveBeenLastCalledWith(1);
+
+      await pruneFailedEvents({
+        days: -7,
+        argv: [],
+        failedManager: mockFailedManager,
+      });
+      expect(mockFailedManager.prune).toHaveBeenLastCalledWith(1);
+    });
+
+    it('should honor valid --days values above 1 and default to 14 days', async () => {
+      const mockFailedManager = {
+        prune: vi.fn().mockResolvedValue(2),
+      } as any;
+
+      await pruneFailedEvents({
+        argv: [],
+        failedManager: mockFailedManager,
+      });
+      expect(mockFailedManager.prune).toHaveBeenLastCalledWith(14);
+
+      await pruneFailedEvents({
+        argv: ['--days=30'],
+        failedManager: mockFailedManager,
+      });
+      expect(mockFailedManager.prune).toHaveBeenLastCalledWith(30);
     });
   });
 });
