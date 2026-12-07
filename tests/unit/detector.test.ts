@@ -733,6 +733,58 @@ describe('Rule & Detector Engine (src/detectors)', () => {
       const result = await detector.evaluate(context);
       expect(result).toBeNull();
     });
+
+    it('should sanitize negative, zero, sub-minimum, and NaN windowSeconds and burstThreshold values', async () => {
+      const historyProvider = new InMemoryEventHistoryProvider();
+      const now = new Date();
+      historyProvider.recordFailedEvent(dummyContractId, new Date(now.getTime() - 2 * 1000));
+
+      const currentEvent = createMockEvent({
+        id: 'curr-fail-sanitize',
+        type: 'diagnostic',
+        topics: ['error'],
+        ledgerClosedAt: now,
+      });
+
+      // Sub-minimum / negative windowSeconds clamps to 10s, negative/fractional burstThreshold clamps to 1
+      const clampedRes = await detector.evaluate({
+        event: currentEvent,
+        ruleParameters: {
+          windowSeconds: -30,
+          burstThreshold: -5,
+        },
+        eventHistoryProvider: historyProvider,
+      });
+      expect(clampedRes?.triggered).toBe(true);
+      expect(clampedRes?.metadata.windowSeconds).toBe(10);
+      expect(clampedRes?.metadata.burstThreshold).toBe(1);
+      expect(Number.isFinite(clampedRes?.metadata.ratePerMinute)).toBe(true);
+      expect(clampedRes?.metadata.ratePerMinute).toBe((2 / 10) * 60);
+
+      // Zero or NaN inputs fall back to defaults (60s, threshold 5) -> 2 < 5 => null
+      const zeroRes = await detector.evaluate({
+        event: currentEvent,
+        ruleParameters: {
+          windowSeconds: 0,
+          burstThreshold: 0,
+        },
+        eventHistoryProvider: historyProvider,
+      });
+      expect(zeroRes).toBeNull();
+
+      // Tiny positive windowSeconds (e.g. 2s) clamps to minimum 10s and triggers when threshold=1
+      const tinyWindowRes = await detector.evaluate({
+        event: currentEvent,
+        ruleParameters: {
+          windowSeconds: 2,
+          burstThreshold: 0.4,
+        },
+        eventHistoryProvider: historyProvider,
+      });
+      expect(tinyWindowRes?.triggered).toBe(true);
+      expect(tinyWindowRes?.metadata.windowSeconds).toBe(10);
+      expect(tinyWindowRes?.metadata.burstThreshold).toBe(1);
+    });
   });
 
   describe('7. EventHistoryProvider Implementations', () => {

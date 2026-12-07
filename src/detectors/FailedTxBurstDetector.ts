@@ -19,6 +19,39 @@ export const FAILURE_KEYWORDS = [
   'unauthorized',
 ] as const;
 
+export const MIN_WINDOW_SECONDS = 10;
+export const DEFAULT_WINDOW_SECONDS = 60;
+export const MIN_BURST_THRESHOLD = 1;
+export const DEFAULT_BURST_THRESHOLD = 5;
+
+/**
+ * Sanitizes sliding-window duration and burst threshold parameters to safe positive bounds,
+ * guarding against division-by-zero and negative/invalid time windows in user-defined rules.
+ */
+export function sanitizeBurstWindowParams(params: Record<string, any>): {
+  windowSeconds: number;
+  burstThreshold: number;
+} {
+  const rawWindow =
+    typeof params.windowSeconds === 'number' && Number.isFinite(params.windowSeconds)
+      ? params.windowSeconds
+      : typeof params.windowMinutes === 'number' && Number.isFinite(params.windowMinutes)
+        ? Math.round(params.windowMinutes * 60)
+        : undefined;
+
+  const rawBurst =
+    typeof params.burstThreshold === 'number' && Number.isFinite(params.burstThreshold)
+      ? params.burstThreshold
+      : typeof params.maxFailures === 'number' && Number.isFinite(params.maxFailures)
+        ? params.maxFailures
+        : undefined;
+
+  const windowSeconds = Math.max(MIN_WINDOW_SECONDS, rawWindow || DEFAULT_WINDOW_SECONDS);
+  const burstThreshold = Math.max(MIN_BURST_THRESHOLD, Math.floor(rawBurst || DEFAULT_BURST_THRESHOLD));
+
+  return { windowSeconds, burstThreshold };
+}
+
 /**
  * FailedTxBurstDetector (Windowed Rule)
  *
@@ -41,21 +74,8 @@ export class FailedTxBurstDetector implements DetectorPlugin {
       return null;
     }
 
-    // 1. Resolve sliding window duration (default: 60s / 1m)
-    let windowSeconds = 60;
-    if (typeof ruleParameters.windowSeconds === 'number' && ruleParameters.windowSeconds > 0) {
-      windowSeconds = ruleParameters.windowSeconds;
-    } else if (typeof ruleParameters.windowMinutes === 'number' && ruleParameters.windowMinutes > 0) {
-      windowSeconds = Math.round(ruleParameters.windowMinutes * 60);
-    }
-
-    // 2. Resolve burst threshold (default: 5 failures)
-    const burstThreshold =
-      typeof ruleParameters.burstThreshold === 'number' && ruleParameters.burstThreshold > 0
-        ? ruleParameters.burstThreshold
-        : typeof ruleParameters.maxFailures === 'number' && ruleParameters.maxFailures > 0
-          ? ruleParameters.maxFailures
-          : 5;
+    // 1. Resolve & sanitize sliding window duration and burst threshold
+    const { windowSeconds, burstThreshold } = sanitizeBurstWindowParams(ruleParameters);
 
     // 3. Inspect if current event represents a failure or diagnostic error
     const isDiagnostic = event.type === 'diagnostic';
