@@ -363,6 +363,63 @@ describe('BullMQ Alert Queue & Worker Subsystem (src/queue)', () => {
         },
       });
     });
+
+    it('should call job.updateProgress(100) upon successful delivery completion', async () => {
+      const consumer = new AlertWorkerConsumer({
+        underlyingWorker: mockUnderlyingWorker,
+        dispatcher: vi.fn().mockResolvedValue({
+          success: true,
+          statusCode: 200,
+          sentAt: new Date(),
+        }),
+      });
+
+      const updateProgress = vi.fn().mockResolvedValue(undefined);
+      const mockJob: any = {
+        id: 'job-progress-ok',
+        attemptsMade: 0,
+        updateProgress,
+        data: {
+          alertId: 'alert-progress-ok',
+          channelId: 'chan-progress',
+          channelType: 'DISCORD',
+          payload: dummyAlertPayload,
+        },
+      };
+
+      const result = await consumer.processJob(mockJob);
+
+      expect(result.success).toBe(true);
+      expect(updateProgress).toHaveBeenCalledTimes(1);
+      expect(updateProgress).toHaveBeenCalledWith(100);
+    });
+
+    it('should not call job.updateProgress(100) when delivery fails', async () => {
+      const consumer = new AlertWorkerConsumer({
+        underlyingWorker: mockUnderlyingWorker,
+        dispatcher: vi.fn().mockResolvedValue({
+          success: false,
+          error: 'Downstream 503',
+          sentAt: new Date(),
+        }),
+      });
+
+      const updateProgress = vi.fn().mockResolvedValue(undefined);
+      const mockJob: any = {
+        id: 'job-progress-fail',
+        attemptsMade: 0,
+        updateProgress,
+        data: {
+          alertId: 'alert-progress-fail',
+          channelId: 'chan-progress',
+          channelType: 'DISCORD',
+          payload: dummyAlertPayload,
+        },
+      };
+
+      await expect(consumer.processJob(mockJob)).rejects.toThrow('Downstream 503');
+      expect(updateProgress).not.toHaveBeenCalled();
+    });
   });
 
   describe('4. Full End-to-End Producer -> Worker Processing Flow', () => {

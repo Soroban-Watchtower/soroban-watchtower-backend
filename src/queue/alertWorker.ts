@@ -143,6 +143,18 @@ export class AlertWorkerConsumer {
       throw new Error(errorMessage);
     }
 
+    // Report 100% completion progress for Bull-Board / Redis UI visibility
+    if (typeof job.updateProgress === 'function') {
+      try {
+        await job.updateProgress(100);
+      } catch (progressErr) {
+        console.warn(
+          `[AlertWorker] Failed to update progress to 100 for job ${job.id}:`,
+          progressErr
+        );
+      }
+    }
+
     return deliveryResult;
   }
 
