@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   LargeTransferDetector,
+  DEFAULT_LARGE_TRANSFER_THRESHOLD,
   EmergencyPauseDetector,
   RapidDrainDetector,
   FailedTxBurstDetector,
@@ -18,6 +19,7 @@ import {
   DetectorContext,
   DetectionResult,
 } from '../../src/types/index.js';
+import { logger } from '../../src/observability/logger.js';
 
 describe('Rule & Detector Engine (src/detectors)', () => {
   const dummyContractId = 'CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM';
@@ -168,6 +170,53 @@ describe('Rule & Detector Engine (src/detectors)', () => {
 
       expect(result?.triggered).toBe(true);
       expect(result?.severity).toBe('CRITICAL');
+    });
+
+    it('should log warning and fall back to default threshold (10,000,000,000) when threshold is missing or invalid', async () => {
+      const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => logger as any);
+
+      try {
+        expect(DEFAULT_LARGE_TRANSFER_THRESHOLD).toBe(10_000_000_000n);
+
+        // 1. Missing threshold (undefined) with amount below default -> null, warning logged
+        const belowDefault = createMockEvent({
+          topics: ['transfer', dummyAccountA, dummyAccountB],
+          data: 5_000_000_000n,
+        });
+        expect(await detector.evaluate({ event: belowDefault, ruleParameters: {} })).toBeNull();
+        expect(warnSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ contractId: dummyContractId, defaultThreshold: '10000000000' }),
+          expect.stringContaining('Missing threshold parameter')
+        );
+
+        // 2. Missing threshold with amount above default -> triggers using default threshold
+        const aboveDefault = createMockEvent({
+          topics: ['transfer', dummyAccountA, dummyAccountB],
+          data: 25_000_000_000n,
+        });
+        const missingRes = await detector.evaluate({
+          event: aboveDefault,
+          ruleParameters: undefined as any,
+        });
+        expect(missingRes?.triggered).toBe(true);
+        expect(missingRes?.metadata.threshold).toBe('10000000000');
+
+        // 3. Invalid non-numeric / empty / negative thresholds -> warning logged, default threshold applied
+        for (const badThreshold of ['not-a-number', '', -100, Number.NaN, { nested: true }]) {
+          const invalidRes = await detector.evaluate({
+            event: aboveDefault,
+            ruleParameters: { threshold: badThreshold },
+          });
+          expect(invalidRes?.triggered).toBe(true);
+          expect(invalidRes?.metadata.threshold).toBe('10000000000');
+        }
+        expect(warnSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ contractId: dummyContractId, defaultThreshold: '10000000000' }),
+          expect.stringContaining('Invalid threshold parameter')
+        );
+      } finally {
+        warnSpy.mockRestore();
+      }
     });
   });
 

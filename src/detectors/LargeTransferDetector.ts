@@ -5,6 +5,60 @@ import {
   Severity,
 } from '../types/index.js';
 import { parseSacEvent, DEFAULT_SAC_SYMBOL } from '../decoder/eventDecoder.js';
+import { logger } from '../observability/logger.js';
+
+export const DEFAULT_LARGE_TRANSFER_THRESHOLD = 10_000_000_000n; // 1,000 tokens at 7 decimals
+
+/**
+ * Safely resolves the threshold parameter to a non-negative BigInt,
+ * logging a warning and falling back to DEFAULT_LARGE_TRANSFER_THRESHOLD if missing or invalid.
+ */
+function resolveTransferThreshold(
+  ruleParameters: Record<string, any> | undefined,
+  contractId: string
+): bigint {
+  const rawThreshold = ruleParameters?.threshold;
+
+  if (rawThreshold === undefined || rawThreshold === null) {
+    logger.warn(
+      { contractId, defaultThreshold: DEFAULT_LARGE_TRANSFER_THRESHOLD.toString() },
+      '[LargeTransferDetector] Missing threshold parameter; using default threshold'
+    );
+    return DEFAULT_LARGE_TRANSFER_THRESHOLD;
+  }
+
+  let parsed: bigint | null = null;
+  try {
+    if (typeof rawThreshold === 'bigint') {
+      parsed = rawThreshold;
+    } else if (typeof rawThreshold === 'number') {
+      if (Number.isFinite(rawThreshold) && Number.isInteger(rawThreshold)) {
+        parsed = BigInt(rawThreshold);
+      }
+    } else if (typeof rawThreshold === 'string') {
+      const trimmed = rawThreshold.trim();
+      if (trimmed.length > 0) {
+        parsed = BigInt(trimmed);
+      }
+    }
+  } catch {
+    parsed = null;
+  }
+
+  if (parsed === null || parsed < 0n) {
+    logger.warn(
+      {
+        contractId,
+        rawThreshold: String(rawThreshold),
+        defaultThreshold: DEFAULT_LARGE_TRANSFER_THRESHOLD.toString(),
+      },
+      '[LargeTransferDetector] Invalid threshold parameter; using default threshold'
+    );
+    return DEFAULT_LARGE_TRANSFER_THRESHOLD;
+  }
+
+  return parsed;
+}
 
 /**
  * LargeTransferDetector (Stateless Rule)
@@ -24,30 +78,7 @@ export class LargeTransferDetector implements DetectorPlugin {
   async evaluate(context: DetectorContext): Promise<DetectionResult | null> {
     const { event, ruleParameters } = context;
 
-    if (!ruleParameters || ruleParameters.threshold === undefined || ruleParameters.threshold === null) {
-      return null;
-    }
-
-    // Parse threshold parameter safely to BigInt
-    let threshold: bigint;
-    try {
-      if (typeof ruleParameters.threshold === 'bigint') {
-        threshold = ruleParameters.threshold;
-      } else if (
-        typeof ruleParameters.threshold === 'string' ||
-        typeof ruleParameters.threshold === 'number'
-      ) {
-        threshold = BigInt(ruleParameters.threshold);
-      } else {
-        return null;
-      }
-    } catch {
-      return null;
-    }
-
-    if (threshold < 0n) {
-      return null;
-    }
+    const threshold = resolveTransferThreshold(ruleParameters, event.contractId);
 
     // 1. Try parsing as standard SAC (Stellar Asset Contract / SEP-41) event
     const sacEvent = parseSacEvent(event);
@@ -106,7 +137,7 @@ export class LargeTransferDetector implements DetectorPlugin {
 
     // Trigger alert if amount strictly exceeds configured threshold
     if (amount > threshold) {
-      const severity: Severity = (ruleParameters.severity as Severity) || 'HIGH';
+      const severity: Severity = (ruleParameters?.severity as Severity) || 'HIGH';
       const formattedAmount = amount.toString();
       const formattedThreshold = threshold.toString();
 
