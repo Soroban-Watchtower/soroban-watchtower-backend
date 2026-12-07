@@ -2,6 +2,24 @@ import { Redis } from 'ioredis';
 import { parseRedisConnection } from './alertQueue.js';
 import { alertsSuppressedTotal } from '../observability/metrics.js';
 
+export const MIN_COOLDOWN_SECONDS = 30;
+export const MAX_COOLDOWN_SECONDS = 86400; // 24 hours
+export const DEFAULT_COOLDOWN_SECONDS = 300; // 5 minutes
+
+/**
+ * Clamps a cooldown TTL into the safe range [30s, 86400s] (24h).
+ * Explicitly preserves 0 to allow disabling cooldowns without writing Redis keys.
+ */
+export function clampCooldownSeconds(seconds: number): number {
+  if (seconds === 0) {
+    return 0;
+  }
+  if (!Number.isFinite(seconds)) {
+    return seconds === Number.POSITIVE_INFINITY ? MAX_COOLDOWN_SECONDS : DEFAULT_COOLDOWN_SECONDS;
+  }
+  return Math.min(MAX_COOLDOWN_SECONDS, Math.max(MIN_COOLDOWN_SECONDS, Math.floor(seconds)));
+}
+
 export interface CooldownCheckResult {
   shouldDispatch: boolean;
   inCooldown: boolean;
@@ -34,7 +52,9 @@ export class AlertCooldownManager {
   private readonly memoryStore = new Map<string, InMemoryCooldownEntry>();
 
   constructor(options: CooldownManagerOptions = {}) {
-    this.defaultCooldownSeconds = options.defaultCooldownSeconds ?? 300; // 5 minutes default
+    this.defaultCooldownSeconds = clampCooldownSeconds(
+      options.defaultCooldownSeconds ?? DEFAULT_COOLDOWN_SECONDS
+    );
     this.redis = options.redisClient;
   }
 
@@ -56,9 +76,9 @@ export class AlertCooldownManager {
     ruleId: string,
     cooldownSeconds?: number
   ): Promise<CooldownCheckResult> {
-    const ttl = cooldownSeconds ?? this.defaultCooldownSeconds;
+    const ttl = clampCooldownSeconds(cooldownSeconds ?? this.defaultCooldownSeconds);
 
-    if (ttl <= 0) {
+    if (ttl === 0) {
       return { shouldDispatch: true, inCooldown: false, suppressedCount: 0 };
     }
 

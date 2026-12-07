@@ -14,6 +14,9 @@ import {
 import {
   AlertCooldownManager,
   createCooldownManager,
+  clampCooldownSeconds,
+  MIN_COOLDOWN_SECONDS,
+  MAX_COOLDOWN_SECONDS,
 } from '../../src/queue/cooldownManager.js';
 import { AlertPayload, DeliveryResult, NotifierPlugin } from '../../src/types/index.js';
 
@@ -478,6 +481,46 @@ describe('BullMQ Alert Queue & Worker Subsystem (src/queue)', () => {
       expect(result.shouldDispatch).toBe(true);
       const secondResult = await cooldownManager.shouldDispatch('C_1', 'R_1', 0);
       expect(secondResult.shouldDispatch).toBe(true);
+    });
+
+    it('should clamp cooldown TTL between 30s and 86400s (24h) before persisting to Redis', async () => {
+      expect(MIN_COOLDOWN_SECONDS).toBe(30);
+      expect(MAX_COOLDOWN_SECONDS).toBe(86400);
+
+      expect(clampCooldownSeconds(5)).toBe(30);
+      expect(clampCooldownSeconds(-120)).toBe(30);
+      expect(clampCooldownSeconds(300)).toBe(300);
+      expect(clampCooldownSeconds(200000)).toBe(86400);
+      expect(clampCooldownSeconds(Number.POSITIVE_INFINITY)).toBe(86400);
+      expect(clampCooldownSeconds(Number.NaN)).toBe(300);
+      expect(clampCooldownSeconds(0)).toBe(0);
+
+      const mockRedis = {
+        get: vi.fn().mockResolvedValue(null),
+        set: vi.fn().mockResolvedValue('OK'),
+        del: vi.fn().mockResolvedValue(1),
+        incr: vi.fn().mockResolvedValue(1),
+      } as any;
+
+      const redisCooldown = createCooldownManager({ redisClient: mockRedis });
+
+      // Sub-minimum / negative TTL clamps to 30s
+      await redisCooldown.shouldDispatch('C_LOW', 'R_LOW', -15);
+      expect(mockRedis.set).toHaveBeenLastCalledWith(
+        'watchdog:cooldown:C_LOW:R_LOW',
+        'active',
+        'EX',
+        30
+      );
+
+      // Excessive / infinite TTL clamps to 86400s (24h)
+      await redisCooldown.shouldDispatch('C_HIGH', 'R_HIGH', 999999);
+      expect(mockRedis.set).toHaveBeenLastCalledWith(
+        'watchdog:cooldown:C_HIGH:R_HIGH',
+        'active',
+        'EX',
+        86400
+      );
     });
   });
 
