@@ -12,16 +12,45 @@ export interface TelegramNotifierOptions {
 }
 
 const SEVERITY_ICONS: Record<Severity, string> = {
-  CRITICAL: '🚨 *[CRITICAL]*',
-  HIGH: '⚠️ *[HIGH]*',
-  MEDIUM: '🟡 *[MEDIUM]*',
-  LOW: '🟢 *[LOW]*',
+  CRITICAL: '🚨 *\\[CRITICAL\\]*',
+  HIGH: '⚠️ *\\[HIGH\\]*',
+  MEDIUM: '🟡 *\\[MEDIUM\\]*',
+  LOW: '🟢 *\\[LOW\\]*',
 };
+
+/**
+ * Telegram MarkdownV2 reserved characters that must be escaped with a preceding `\`.
+ * See: https://core.telegram.org/bots/api#markdownv2-style
+ */
+const MARKDOWN_V2_RESERVED_REGEX = /([_*[\]()~`>#+\-=|{}.!\\])/g;
+
+/**
+ * Escapes all Telegram MarkdownV2 reserved characters (`_`, `*`, `[`, `]`, `(`, `)`,
+ * `~`, `` ` ``, `>`, `#`, `+`, `-`, `=`, `|`, `{`, `}`, `.`, `!`, and `\`) so that
+ * user- or chain-supplied text cannot trigger HTTP 400 Bad Request errors.
+ */
+export function escapeMarkdownV2(text: string): string {
+  return text.replace(MARKDOWN_V2_RESERVED_REGEX, '\\$1');
+}
+
+/**
+ * Escapes characters reserved inside MarkdownV2 inline code / pre blocks (`` ` `` and `\`).
+ */
+export function escapeMarkdownV2Code(text: string): string {
+  return text.replace(/([`\\])/g, '\\$1');
+}
+
+/**
+ * Escapes characters reserved inside MarkdownV2 inline link URLs (`)` and `\`).
+ */
+export function escapeMarkdownV2Url(url: string): string {
+  return url.replace(/([)\\])/g, '\\$1');
+}
 
 /**
  * TelegramNotifier
  *
- * Plugin delivering formatted Markdown alert notifications to Telegram chats via Telegram Bot API.
+ * Plugin delivering formatted MarkdownV2 alert notifications to Telegram chats via Telegram Bot API.
  */
 export class TelegramNotifier implements NotifierPlugin {
   readonly type = 'TELEGRAM' as const;
@@ -73,20 +102,22 @@ export class TelegramNotifier implements NotifierPlugin {
       url = `https://api.telegram.org/bot${token}/sendMessage`;
     }
 
-    const icon = SEVERITY_ICONS[payload.severity] ?? `*[${payload.severity}]*`;
+    const icon = SEVERITY_ICONS[payload.severity] ?? `*\\[${escapeMarkdownV2(payload.severity)}\\]*`;
     const messageLines = [
       `${icon} *Soroban Watchdog Alert*`,
       ``,
-      `*Title:* ${payload.title}`,
-      `*Message:* ${payload.message}`,
-      `*Contract:* \`${payload.contractId}\``,
-      `*Rule ID:* \`${payload.ruleId}\``,
-      `*Severity:* ${payload.severity}`,
-      `*Alert ID:* \`${payload.alertId}\``,
+      `*Title:* ${escapeMarkdownV2(payload.title)}`,
+      `*Message:* ${escapeMarkdownV2(payload.message)}`,
+      `*Contract:* \`${escapeMarkdownV2Code(payload.contractId)}\``,
+      `*Rule ID:* \`${escapeMarkdownV2Code(payload.ruleId)}\``,
+      `*Severity:* ${escapeMarkdownV2(payload.severity)}`,
+      `*Alert ID:* \`${escapeMarkdownV2Code(payload.alertId)}\``,
     ];
 
     if (payload.explorerUrl) {
-      messageLines.push(`*Explorer:* [StellarExpert](${payload.explorerUrl})`);
+      messageLines.push(
+        `*Explorer:* [StellarExpert](${escapeMarkdownV2Url(payload.explorerUrl)})`
+      );
     }
 
     const text = messageLines.join('\n');
@@ -103,7 +134,7 @@ export class TelegramNotifier implements NotifierPlugin {
         body: JSON.stringify({
           chat_id: destination.startsWith('https://') ? undefined : destination,
           text,
-          parse_mode: 'Markdown',
+          parse_mode: 'MarkdownV2',
           disable_web_page_preview: false,
         }),
         signal: controller.signal,

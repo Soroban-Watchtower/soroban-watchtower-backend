@@ -24,6 +24,9 @@ import {
 import {
   TelegramNotifier,
   createTelegramNotifier,
+  escapeMarkdownV2,
+  escapeMarkdownV2Code,
+  escapeMarkdownV2Url,
 } from '../../src/notifiers/telegram.js';
 import {
   SlackNotifier,
@@ -560,10 +563,54 @@ describe('Notification Dispatchers (src/notifiers)', () => {
       expect(result.statusCode).toBe(200);
       expect(capturedUrl).toBe(`https://api.telegram.org/bot${botToken}/sendMessage`);
       expect(capturedBody.chat_id).toBe(chatId);
-      expect(capturedBody.parse_mode).toBe('Markdown');
-      expect(capturedBody.text).toContain('*[CRITICAL]*');
+      expect(capturedBody.parse_mode).toBe('MarkdownV2');
+      expect(capturedBody.text).toContain('*\\[CRITICAL\\]*');
+      expect(capturedBody.text).toContain('High\\-Value Drain Detected');
       expect(capturedBody.text).toContain(sampleAlert.contractId);
       expect(capturedBody.text).toContain(sampleAlert.explorerUrl);
+    });
+
+    it('should escape all Telegram MarkdownV2 reserved characters', () => {
+      const reserved = '_*[]()~`>#+-=|{}.!';
+      expect(escapeMarkdownV2(reserved)).toBe(
+        '\\_\\*\\[\\]\\(\\)\\~\\`\\>\\#\\+\\-\\=\\|\\{\\}\\.\\!'
+      );
+      expect(escapeMarkdownV2('Alert: v1.2_beta (50%+) -> [CRITICAL]! #1')).toBe(
+        'Alert: v1\\.2\\_beta \\(50%\\+\\) \\-\\> \\[CRITICAL\\]\\! \\#1'
+      );
+      expect(escapeMarkdownV2Code('code`with\\slash')).toBe('code\\`with\\\\slash');
+      expect(escapeMarkdownV2Url('https://example.com/a(b)c\\d')).toBe(
+        'https://example.com/a(b\\)c\\\\d'
+      );
+    });
+
+    it('should escape special MarkdownV2 characters in dynamic alert fields before sending', async () => {
+      let capturedBody: any = null;
+      const mockFetch = vi.fn().mockImplementation((_url, opts) => {
+        capturedBody = JSON.parse(opts.body);
+        return Promise.resolve({ ok: true, status: 200, statusText: 'OK' });
+      });
+
+      const notifier = new TelegramNotifier({ fetchFn: mockFetch as any });
+      const specialAlert: AlertPayload = {
+        ...sampleAlert,
+        title: 'Admin_Change (v2.0) #urgent!',
+        message: 'Role [admin] -> *new_owner* = +100% | ~check~ {now}',
+        explorerUrl: 'https://stellar.expert/tx/abc(1)',
+      };
+
+      const result = await notifier.send(specialAlert, '-100123', 'bot-token-123');
+      expect(result.success).toBe(true);
+      expect(capturedBody.parse_mode).toBe('MarkdownV2');
+      expect(capturedBody.text).toContain(
+        '*Title:* Admin\\_Change \\(v2\\.0\\) \\#urgent\\!'
+      );
+      expect(capturedBody.text).toContain(
+        '*Message:* Role \\[admin\\] \\-\\> \\*new\\_owner\\* \\= \\+100% \\| \\~check\\~ \\{now\\}'
+      );
+      expect(capturedBody.text).toContain(
+        '*Explorer:* [StellarExpert](https://stellar.expert/tx/abc(1\\))'
+      );
     });
 
     it('should fail when destination or bot token is missing', async () => {
