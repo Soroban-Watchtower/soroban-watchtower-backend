@@ -74,12 +74,48 @@ export const SEVERITY_BADGES: Record<Severity, string> = {
   LOW: '🟢 [LOW]',
 };
 
+export interface ExplorerLinks {
+  txUrl?: string;
+  contractUrl?: string;
+}
+
+/**
+ * Builds direct StellarExpert explorer URLs for a transaction and contract
+ * from an AlertPayload (defaults to Stellar testnet unless mainnet/public is detected).
+ */
+export function buildDiscordExplorerLinks(payload: AlertPayload): ExplorerLinks {
+  const networkMatch = payload.explorerUrl?.match(
+    /https?:\/\/stellar\.expert\/explorer\/(public|testnet)\//i
+  );
+  const networkFromMeta =
+    String(payload.metadata?.network ?? '').toUpperCase() === 'MAINNET'
+      ? 'public'
+      : undefined;
+  const network = networkMatch?.[1]?.toLowerCase() ?? networkFromMeta ?? 'testnet';
+  const baseUrl = `https://stellar.expert/explorer/${network}`;
+
+  const rawTxHash =
+    (typeof payload.metadata?.txHash === 'string' && payload.metadata.txHash.trim()) ||
+    (typeof payload.metadata?.sampleTxHash === 'string' &&
+      payload.metadata.sampleTxHash.trim()) ||
+    payload.explorerUrl?.match(/\/tx\/([a-fA-F0-9]+)/i)?.[1] ||
+    '';
+
+  const txUrl = rawTxHash ? `${baseUrl}/tx/${rawTxHash}` : undefined;
+  const contractUrl = payload.contractId
+    ? `${baseUrl}/contract/${payload.contractId}`
+    : undefined;
+
+  return { txUrl, contractUrl };
+}
+
 /**
  * Formats a Discord embed object from an AlertPayload with color-coded severity.
  */
 export function buildDiscordEmbed(payload: AlertPayload): DiscordEmbed {
   const color = SEVERITY_COLORS[payload.severity] ?? SEVERITY_COLORS.MEDIUM;
   const badge = SEVERITY_BADGES[payload.severity] ?? `[${payload.severity}]`;
+  const { txUrl, contractUrl } = buildDiscordExplorerLinks(payload);
 
   const fields: DiscordEmbedField[] = [
     {
@@ -104,10 +140,25 @@ export function buildDiscordEmbed(payload: AlertPayload): DiscordEmbed {
     },
   ];
 
-  if (payload.explorerUrl) {
+  const explorerLinkParts: string[] = [];
+  if (txUrl) {
+    explorerLinkParts.push(`[View Transaction](${txUrl})`);
+  }
+  if (contractUrl) {
+    explorerLinkParts.push(`[View Contract](${contractUrl})`);
+  }
+  if (
+    payload.explorerUrl &&
+    payload.explorerUrl !== txUrl &&
+    payload.explorerUrl !== contractUrl
+  ) {
+    explorerLinkParts.push(`[View on StellarExpert](${payload.explorerUrl})`);
+  }
+
+  if (explorerLinkParts.length > 0) {
     fields.push({
       name: 'Stellar Explorer',
-      value: `[View on StellarExpert](${payload.explorerUrl})`,
+      value: explorerLinkParts.join(' • '),
       inline: false,
     });
   }
@@ -141,7 +192,7 @@ export function buildDiscordEmbed(payload: AlertPayload): DiscordEmbed {
   return {
     title: `${badge} ${payload.title}`,
     description: payload.message,
-    url: payload.explorerUrl || undefined,
+    url: payload.explorerUrl || txUrl || contractUrl || undefined,
     color,
     fields,
     footer: {

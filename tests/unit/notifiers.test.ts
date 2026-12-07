@@ -17,6 +17,7 @@ import {
   createDiscordNotifier,
   buildDiscordEmbed,
   buildDiscordPayload,
+  buildDiscordExplorerLinks,
   isValidDiscordWebhookUrl,
   SEVERITY_COLORS,
   SEVERITY_BADGES,
@@ -31,6 +32,7 @@ import {
 import {
   SlackNotifier,
   buildSlackBlockKitPayload,
+  buildSlackExplorerLinks,
 } from '../../src/notifiers/slack.js';
 import {
   PagerDutyNotifier,
@@ -439,6 +441,34 @@ describe('Notification Dispatchers (src/notifiers)', () => {
       expect(explorerField?.value).toContain(sampleAlert.explorerUrl);
     });
 
+    it('should include clickable testnet transaction and contract markdown links in Discord embed', () => {
+      const txHash = 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789';
+      const testnetAlert: AlertPayload = {
+        ...sampleAlert,
+        explorerUrl: '',
+        metadata: {
+          ...sampleAlert.metadata,
+          txHash,
+        },
+      };
+
+      const links = buildDiscordExplorerLinks(testnetAlert);
+      expect(links.txUrl).toBe(`https://stellar.expert/explorer/testnet/tx/${txHash}`);
+      expect(links.contractUrl).toBe(
+        `https://stellar.expert/explorer/testnet/contract/${testnetAlert.contractId}`
+      );
+
+      const embed = buildDiscordEmbed(testnetAlert);
+      const explorerField = embed.fields.find((f) => f.name === 'Stellar Explorer');
+      expect(explorerField?.value).toContain(
+        `[View Transaction](https://stellar.expert/explorer/testnet/tx/${txHash})`
+      );
+      expect(explorerField?.value).toContain(
+        `[View Contract](https://stellar.expert/explorer/testnet/contract/${testnetAlert.contractId})`
+      );
+      expect(embed.url).toBe(`https://stellar.expert/explorer/testnet/tx/${txHash}`);
+    });
+
     it('should format embeds for HIGH, MEDIUM, and LOW alerts correctly', () => {
       const highAlert: AlertPayload = { ...sampleAlert, severity: 'HIGH' };
       const medAlert: AlertPayload = { ...sampleAlert, severity: 'MEDIUM' };
@@ -710,6 +740,45 @@ describe('Notification Dispatchers (src/notifiers)', () => {
       const actionBlock = slackData.blocks.find((b: any) => b.type === 'actions');
       expect(actionBlock).toBeDefined();
       expect(actionBlock.elements[0].url).toBe(sampleAlert.explorerUrl);
+    });
+
+    it('should include direct clickable testnet transaction and contract mrkdwn links in Slack payload', () => {
+      const txHash = '1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef';
+      const testnetAlert: AlertPayload = {
+        ...sampleAlert,
+        explorerUrl: '',
+        metadata: {
+          ...sampleAlert.metadata,
+          txHash,
+        },
+      };
+
+      const links = buildSlackExplorerLinks(testnetAlert);
+      expect(links.txUrl).toBe(`https://stellar.expert/explorer/testnet/tx/${txHash}`);
+      expect(links.contractUrl).toBe(
+        `https://stellar.expert/explorer/testnet/contract/${testnetAlert.contractId}`
+      );
+
+      const slackData = buildSlackBlockKitPayload(testnetAlert);
+      const explorerSection = slackData.blocks.find(
+        (b: any) => b.type === 'section' && b.text?.text?.includes('*Stellar Explorer:*')
+      );
+      expect(explorerSection).toBeDefined();
+      expect(explorerSection.text.text).toContain(
+        `<https://stellar.expert/explorer/testnet/tx/${txHash}|View Transaction>`
+      );
+      expect(explorerSection.text.text).toContain(
+        `<https://stellar.expert/explorer/testnet/contract/${testnetAlert.contractId}|View Contract>`
+      );
+
+      const actionBlock = slackData.blocks.find((b: any) => b.type === 'actions');
+      expect(actionBlock).toBeDefined();
+      expect(actionBlock.elements.map((e: any) => e.url)).toContain(
+        `https://stellar.expert/explorer/testnet/tx/${txHash}`
+      );
+      expect(actionBlock.elements.map((e: any) => e.url)).toContain(
+        `https://stellar.expert/explorer/testnet/contract/${testnetAlert.contractId}`
+      );
     });
 
     it('should successfully post Block Kit payload to a safe Slack webhook URL', async () => {

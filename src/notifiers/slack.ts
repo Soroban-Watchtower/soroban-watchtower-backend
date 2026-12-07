@@ -19,6 +19,41 @@ const SEVERITY_EMOJIS: Record<Severity, string> = {
   LOW: 'ℹ️',
 };
 
+export interface SlackExplorerLinks {
+  txUrl?: string;
+  contractUrl?: string;
+}
+
+/**
+ * Builds direct StellarExpert explorer URLs for a transaction and contract
+ * from an AlertPayload (defaults to Stellar testnet unless mainnet/public is detected).
+ */
+export function buildSlackExplorerLinks(payload: AlertPayload): SlackExplorerLinks {
+  const networkMatch = payload.explorerUrl?.match(
+    /https?:\/\/stellar\.expert\/explorer\/(public|testnet)\//i
+  );
+  const networkFromMeta =
+    String(payload.metadata?.network ?? '').toUpperCase() === 'MAINNET'
+      ? 'public'
+      : undefined;
+  const network = networkMatch?.[1]?.toLowerCase() ?? networkFromMeta ?? 'testnet';
+  const baseUrl = `https://stellar.expert/explorer/${network}`;
+
+  const rawTxHash =
+    (typeof payload.metadata?.txHash === 'string' && payload.metadata.txHash.trim()) ||
+    (typeof payload.metadata?.sampleTxHash === 'string' &&
+      payload.metadata.sampleTxHash.trim()) ||
+    payload.explorerUrl?.match(/\/tx\/([a-fA-F0-9]+)/i)?.[1] ||
+    '';
+
+  const txUrl = rawTxHash ? `${baseUrl}/tx/${rawTxHash}` : undefined;
+  const contractUrl = payload.contractId
+    ? `${baseUrl}/contract/${payload.contractId}`
+    : undefined;
+
+  return { txUrl, contractUrl };
+}
+
 /**
  * Builds a Slack Block Kit payload from an AlertPayload.
  */
@@ -27,6 +62,11 @@ export function buildSlackBlockKitPayload(payload: AlertPayload) {
   const timestampStr = payload.timestamp instanceof Date
     ? payload.timestamp.toUTCString()
     : new Date(payload.timestamp).toUTCString();
+  const { txUrl, contractUrl } = buildSlackExplorerLinks(payload);
+
+  const contractDisplay = contractUrl
+    ? `<${contractUrl}|\`${payload.contractId}\`>`
+    : `\`${payload.contractId}\``;
 
   const blocks: any[] = [
     {
@@ -49,7 +89,7 @@ export function buildSlackBlockKitPayload(payload: AlertPayload) {
       fields: [
         {
           type: 'mrkdwn',
-          text: `*Contract:*\n\`${payload.contractId}\``,
+          text: `*Contract:*\n${contractDisplay}`,
         },
         {
           type: 'mrkdwn',
@@ -67,22 +107,65 @@ export function buildSlackBlockKitPayload(payload: AlertPayload) {
     },
   ];
 
-  // Optional Explorer Action Button
-  if (payload.explorerUrl) {
+  // Direct clickable Slack mrkdwn Explorer links for one-click mobile incident triage
+  const explorerMrkdwnLinks: string[] = [];
+  if (txUrl) {
+    explorerMrkdwnLinks.push(`<${txUrl}|View Transaction>`);
+  }
+  if (contractUrl) {
+    explorerMrkdwnLinks.push(`<${contractUrl}|View Contract>`);
+  }
+  if (explorerMrkdwnLinks.length > 0) {
+    blocks.push({
+      type: 'section',
+      text: {
+        type: 'mrkdwn',
+        text: `*Stellar Explorer:* ${explorerMrkdwnLinks.join('  •  ')}`,
+      },
+    });
+  }
+
+  // Explorer Action Buttons
+  const actionElements: any[] = [];
+  const primaryUrl = payload.explorerUrl || txUrl || contractUrl;
+  if (primaryUrl) {
+    actionElements.push({
+      type: 'button',
+      text: {
+        type: 'plain_text',
+        text: 'View on Stellar Expert',
+        emoji: true,
+      },
+      url: primaryUrl,
+      style: payload.severity === 'CRITICAL' ? 'danger' : 'primary',
+    });
+  }
+  if (txUrl && txUrl !== primaryUrl) {
+    actionElements.push({
+      type: 'button',
+      text: {
+        type: 'plain_text',
+        text: 'View Transaction',
+        emoji: true,
+      },
+      url: txUrl,
+    });
+  }
+  if (contractUrl && contractUrl !== primaryUrl && contractUrl !== txUrl) {
+    actionElements.push({
+      type: 'button',
+      text: {
+        type: 'plain_text',
+        text: 'View Contract',
+        emoji: true,
+      },
+      url: contractUrl,
+    });
+  }
+  if (actionElements.length > 0) {
     blocks.push({
       type: 'actions',
-      elements: [
-        {
-          type: 'button',
-          text: {
-            type: 'plain_text',
-            text: 'View on Stellar Expert',
-            emoji: true,
-          },
-          url: payload.explorerUrl,
-          style: payload.severity === 'CRITICAL' ? 'danger' : 'primary',
-        },
-      ],
+      elements: actionElements,
     });
   }
 
