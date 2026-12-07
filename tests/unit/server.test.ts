@@ -16,6 +16,16 @@ describe('Fastify REST API Server & Health Routes (src/server)', () => {
     await server.close();
   });
 
+  it('should redirect GET / to /docs Swagger UI', async () => {
+    const response = await server.inject({
+      method: 'GET',
+      url: '/',
+    });
+
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe('/docs');
+  });
+
   it('should respond with 200 OK on /healthz', async () => {
     const response = await server.inject({
       method: 'GET',

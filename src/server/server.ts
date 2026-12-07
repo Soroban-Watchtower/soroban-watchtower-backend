@@ -114,6 +114,11 @@ export async function buildServer(options: ServerOptions = {}): Promise<FastifyI
     },
   });
 
+  // Redirect root URL to interactive Swagger API documentation
+  fastify.get('/', { schema: { hide: true } }, async (_request, reply) => {
+    return reply.redirect('/docs');
+  });
+
   // 3. Prometheus Observability Metrics Endpoint & Request Telemetry Hooks
   const requestStartTimes = new WeakMap<any, number>();
 
