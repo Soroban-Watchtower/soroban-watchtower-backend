@@ -384,6 +384,38 @@ describe('Rule & Detector Engine (src/detectors)', () => {
       expect(evalResult?.triggered).toBe(true);
       expect(evalResult?.title).toBe('Blacklist Interaction Detected');
     });
+
+    it('should unregister detectors by ID or alias, clean up aliases, and allow runtime hot-swapping', () => {
+      const registry = new DetectorRegistry();
+      const initialCount = registry.getAll().length;
+
+      // 1. Unregister by primary ID removes plugin and all its aliases
+      expect(registry.unregister('LARGE_TRANSFER')).toBe(true);
+      expect(registry.get('LARGE_TRANSFER')).toBeUndefined();
+      expect(registry.get('LARGE_VALUE_TRANSFER')).toBeUndefined();
+      expect(registry.getAll().length).toBe(initialCount - 1);
+
+      // 2. Unregistering an already removed or unknown plugin returns false
+      expect(registry.unregister('LARGE_TRANSFER')).toBe(false);
+      expect(registry.unregister('NON_EXISTENT')).toBe(false);
+      expect(registry.unregister('')).toBe(false);
+
+      // 3. Unregister by alias resolves and removes the underlying plugin & aliases
+      expect(registry.unregister('emergency_pause_triggered')).toBe(true);
+      expect(registry.get('EMERGENCY_PAUSE')).toBeUndefined();
+      expect(registry.get('emergency_pause_triggered')).toBeUndefined();
+
+      // 4. Re-register a replacement detector at runtime without restarting
+      const replacement: DetectorPlugin = {
+        id: 'LARGE_TRANSFER',
+        name: 'Custom Replacement Large Transfer Detector',
+        description: 'Hot-swapped detector implementation',
+        type: 'STATELESS',
+        evaluate: async () => null,
+      };
+      registry.register(replacement, ['LARGE_VALUE_TRANSFER']);
+      expect(registry.get('LARGE_VALUE_TRANSFER')).toBe(replacement);
+    });
   });
 
   describe('4. DetectorRunner Orchestration & Alert Generation', () => {

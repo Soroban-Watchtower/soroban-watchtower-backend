@@ -160,6 +160,36 @@ export class DetectorRegistry {
   }
 
   /**
+   * Unregisters a detector plugin by ID or alias and removes all associated aliases.
+   * Returns true if a registered plugin was found and removed, false otherwise.
+   */
+  unregister(detectorType: string): boolean {
+    if (!detectorType) return false;
+    const normalized = this.normalizeKey(detectorType);
+
+    let primaryKey: string | undefined;
+    if (this.detectors.has(normalized)) {
+      primaryKey = normalized;
+    } else if (this.aliases.has(normalized)) {
+      primaryKey = this.aliases.get(normalized);
+    }
+
+    if (!primaryKey || !this.detectors.has(primaryKey)) {
+      return false;
+    }
+
+    this.detectors.delete(primaryKey);
+
+    for (const [aliasKey, targetKey] of this.aliases.entries()) {
+      if (targetKey === primaryKey) {
+        this.aliases.delete(aliasKey);
+      }
+    }
+
+    return true;
+  }
+
+  /**
    * Retrieves a detector plugin by ID or alias.
    */
   get(idOrAlias: string): DetectorPlugin | undefined {
