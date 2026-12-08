@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import Fastify, { FastifyInstance } from 'fastify';
-import { buildServer } from '../../src/server/server.js';
+import { buildServer, resolveCorsOrigin } from '../../src/server/server.js';
 import { healthRoutes } from '../../src/server/healthRoutes.js';
 import { REQUEST_ID_HEADER } from '../../src/observability/requestId.js';
 
@@ -175,6 +175,81 @@ describe('Fastify REST API Server & Health Routes (src/server)', () => {
       expect(body.checks.redis.status).toBe('healthy');
 
       await app.close();
+    });
+  });
+
+  describe('Configurable CORS Origin (CORS_ORIGIN)', () => {
+    it('should resolve permissive, disabled, single, and comma-separated origins', () => {
+      expect(resolveCorsOrigin(undefined)).toBe(true);
+      expect(resolveCorsOrigin('')).toBe(true);
+      expect(resolveCorsOrigin('*')).toBe(true);
+      expect(resolveCorsOrigin('true')).toBe(true);
+      expect(resolveCorsOrigin('false')).toBe(false);
+      expect(resolveCorsOrigin('https://dashboard.watchtower.io')).toBe(
+        'https://dashboard.watchtower.io'
+      );
+      expect(
+        resolveCorsOrigin('https://dashboard.watchtower.io, https://staging.watchtower.io')
+      ).toEqual(['https://dashboard.watchtower.io', 'https://staging.watchtower.io']);
+    });
+
+    it('should restrict Access-Control-Allow-Origin to the configured trusted domain', async () => {
+      const restrictedServer = await buildServer({
+        enableLogging: false,
+        corsOrigin: 'https://dashboard.watchtower.io',
+      });
+      await restrictedServer.ready();
+
+      const allowedRes = await restrictedServer.inject({
+        method: 'GET',
+        url: '/healthz',
+        headers: { origin: 'https://dashboard.watchtower.io' },
+      });
+      expect(allowedRes.statusCode).toBe(200);
+      expect(allowedRes.headers['access-control-allow-origin']).toBe(
+        'https://dashboard.watchtower.io'
+      );
+
+      const blockedRes = await restrictedServer.inject({
+        method: 'GET',
+        url: '/healthz',
+        headers: { origin: 'https://untrusted.attacker.com' },
+      });
+      // For a single fixed origin, @fastify/cors sends the static trusted origin (never reflects the untrusted origin)
+      expect(blockedRes.headers['access-control-allow-origin']).not.toBe(
+        'https://untrusted.attacker.com'
+      );
+      expect(blockedRes.headers['access-control-allow-origin']).toBe(
+        'https://dashboard.watchtower.io'
+      );
+
+      await restrictedServer.close();
+    });
+
+    it('should allow listed origins and omit CORS header for untrusted origins in multi-origin mode', async () => {
+      const multiOriginServer = await buildServer({
+        enableLogging: false,
+        corsOrigin: 'https://dashboard.watchtower.io, https://staging.watchtower.io',
+      });
+      await multiOriginServer.ready();
+
+      const stagingRes = await multiOriginServer.inject({
+        method: 'GET',
+        url: '/healthz',
+        headers: { origin: 'https://staging.watchtower.io' },
+      });
+      expect(stagingRes.headers['access-control-allow-origin']).toBe(
+        'https://staging.watchtower.io'
+      );
+
+      const untrustedRes = await multiOriginServer.inject({
+        method: 'GET',
+        url: '/healthz',
+        headers: { origin: 'https://untrusted.attacker.com' },
+      });
+      expect(untrustedRes.headers['access-control-allow-origin']).toBeUndefined();
+
+      await multiOriginServer.close();
     });
   });
 });

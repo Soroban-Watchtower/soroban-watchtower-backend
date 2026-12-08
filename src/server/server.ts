@@ -30,9 +30,15 @@ export interface ServerOptions {
   streamBus?: StreamBus;
   masterApiKey?: string;
   redisClient?: RedisPingable;
+  corsOrigin?: string;
 }
 
-function resolveCorsOrigin(corsOrigin?: string): boolean | string | string[] {
+/**
+ * Resolves the Fastify CORS `origin` option from `CORS_ORIGIN` (or programmatic override).
+ * Defaults to `true` (permissive) when unset, `'*'`, or `'true'`, and supports a single
+ * trusted domain or comma-separated list of allowed origins in production.
+ */
+export function resolveCorsOrigin(corsOrigin?: string): boolean | string | string[] {
   const trimmed = corsOrigin?.trim();
   if (!trimmed || trimmed === 'true' || trimmed === '*') {
     return true;
@@ -64,7 +70,7 @@ export async function buildServer(options: ServerOptions = {}): Promise<FastifyI
 
   // 1. Core Security & Middleware Plugins
   await fastify.register(cors, {
-    origin: resolveCorsOrigin(config.CORS_ORIGIN),
+    origin: resolveCorsOrigin(options.corsOrigin ?? config.CORS_ORIGIN),
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     credentials: true,
   });
