@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { FastifyInstance } from 'fastify';
 import { Keypair, SorobanRpc, StrKey, SorobanDataBuilder } from '@stellar/stellar-sdk';
-import { DefenderKeyVault } from '../../src/defender/keyVault.js';
+import { DefenderKeyVault, maskSecretKey } from '../../src/defender/keyVault.js';
+import { logger } from '../../src/observability/logger.js';
 import { IncidentResponder } from '../../src/defender/incidentResponder.js';
 import { StreamBus } from '../../src/server/streaming/streamBus.js';
 import { encrypt } from '../../src/db/encryption.js';
@@ -43,6 +44,46 @@ describe('Automated On-Chain Incident Response & Defense Subsystem (src/defender
 
       expect(vault.isConfigured()).toBe(false);
       expect(vault.getPublicKey()).toMatch(/^G[A-Z0-9]{55}$/);
+    });
+
+    it('should mask secret keys to first 4 and last 4 characters and never log raw secrets', () => {
+      const generated = Keypair.random();
+      const rawSecret = generated.secret();
+      const expectedMasked = `${rawSecret.slice(0, 4)}***...***${rawSecret.slice(-4)}`;
+
+      expect(maskSecretKey(rawSecret)).toBe(expectedMasked);
+      expect(maskSecretKey('short')).toBe('***');
+      expect(maskSecretKey('')).toBe('***');
+      expect(maskSecretKey(undefined)).toBe('***');
+
+      const infoSpy = vi.spyOn(logger, 'info');
+      const debugSpy = vi.spyOn(logger, 'debug');
+
+      const vault = new DefenderKeyVault({ secretKey: rawSecret });
+
+      expect(vault.getMaskedSecretKey()).toBe(expectedMasked);
+      expect(infoSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          publicKey: generated.publicKey(),
+          maskedSecretKey: expectedMasked,
+        }),
+        expect.stringContaining('Defender Keypair successfully initialized')
+      );
+      expect(debugSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          publicKey: generated.publicKey(),
+          maskedSecretKey: expectedMasked,
+          configured: true,
+        }),
+        expect.stringContaining('Defender key configuration loaded')
+      );
+
+      // Ensure raw secret never appears in any serialized log argument
+      const allLogged = JSON.stringify([...infoSpy.mock.calls, ...debugSpy.mock.calls]);
+      expect(allLogged).not.toContain(rawSecret);
+
+      infoSpy.mockRestore();
+      debugSpy.mockRestore();
     });
   });
 
