@@ -1,4 +1,4 @@
-# 🛡️ Soroban Watchdog Backend
+# 🛡️ Soroban Watchtower Backend
 
 > **Enterprise-grade Telemetry, Anomaly Surveillance & Exploit-Alerting Engine for Stellar Soroban Smart Contracts.**
 
@@ -7,7 +7,7 @@
 [![Stellar: Soroban](https://img.shields.io/badge/Stellar-Soroban-black.svg)](https://stellar.org/soroban)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20.12-brightgreen.svg)](https://nodejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x_Strict-blue.svg)](https://www.typescriptlang.org/)
-[![Vitest: 164 Passing](https://img.shields.io/badge/Tests-164%20Passing%20(18%20Suites)-729B1B.svg)](https://vitest.dev/)
+[![Vitest: 263 Passing](https://img.shields.io/badge/Tests-263%20Passing%20(23%20Suites)-729B1B.svg)](https://vitest.dev/)
 [![Security: Gitleaks](https://img.shields.io/badge/Security-Gitleaks%20Audited-purple.svg)](.gitleaks.toml)
 [![Drips Wave Ready](https://img.shields.io/badge/Drips%20Wave-Approved-blueviolet)](https://drips.network)
 
@@ -41,13 +41,13 @@
 
 ## 1. Executive Summary
 
-**Soroban Watchdog** is an institutional-grade, push-based surveillance, telemetry, and threat-alerting engine engineered specifically for Stellar Soroban smart contracts. Built as a high-performance dual-engine single-process runtime in strict TypeScript 5.x, Fastify 4.x, PostgreSQL 16 (via Prisma ORM), and Redis 7 (via BullMQ), Soroban Watchdog continuously ingests on-chain events via Soroban RPC, decodes binary XDR payloads into precision 128-bit `BigInt` models, evaluates streaming transactions against pluggable anomaly detectors (stateless value thresholds and sliding-window drain rates), and dispatches cryptographic, SSRF-hardened alerts across Discord, Telegram, and HMAC-signed webhooks with zero upstream RPC roundtrips for external consumers.
+**Soroban Watchtower** is an institutional-grade, push-based surveillance, telemetry, and threat-alerting engine engineered specifically for Stellar Soroban smart contracts. Built as a high-performance dual-engine single-process runtime in strict TypeScript 5.x, Fastify 4.x, PostgreSQL 16 (via Prisma ORM), and Redis 7 (via BullMQ), Soroban Watchtower continuously ingests on-chain events via Soroban RPC, decodes binary XDR payloads into precision 128-bit `BigInt` models, evaluates streaming transactions against pluggable anomaly detectors (stateless value thresholds and sliding-window drain rates), executes automated on-chain circuit-breaker defenses via the Defender subsystem, streams live events over SSE, and dispatches cryptographic, SSRF-hardened alerts across Discord, Telegram, Slack, PagerDuty, and HMAC-signed webhooks with zero upstream RPC roundtrips for external consumers.
 
 ---
 
 ## 2. Problem Statement & Architectural Solution
 
-| Real-World Pain Point | Consequence in Production | Soroban Watchdog Architectural Solution |
+| Real-World Pain Point | Consequence in Production | Soroban Watchtower Architectural Solution |
 | :--- | :--- | :--- |
 | **Latent Exploit Discovery** | Soroban RPC is pull-only; protocol engineers discover exploits or emergency pause triggers hours later via manual explorer checks. | **Push-Based Streaming Surveillance**: Continuous poller queries Soroban RPC `getEvents`, detects critical events in sub-second intervals, and notifies operators immediately. |
 | **RPC State Drift & Replay Races** | Network partitions or worker crashes cause missed transactions or double-alerting loops due to uncoordinated cursors. | **Idempotent Cursor Management**: Ledger heights and paging cursors are persisted in interactive PostgreSQL transactions (`IngestionState`) with strictly forward-moving cursor progression. |
@@ -67,7 +67,7 @@ flowchart TB
         RPC[Soroban RPC Node\ngetEvents / getLatestLedger]
     end
 
-    subgraph SingleProcess ["Soroban Watchdog Dual-Engine Runtime"]
+    subgraph SingleProcess ["Soroban Watchtower Dual-Engine Runtime"]
         subgraph EngineIngest ["1. Ingestion Engine (src/ingest/)"]
             Poller[Ingestion Poller Loop]
             Decoder[XDR ScVal Decoder\nBigInt Precision]
@@ -145,7 +145,7 @@ soroban-watchtower-backend/
 ├── .env.example                  # Validated environment configuration template
 ├── .gitignore                    # Version control ignore rules
 ├── Dockerfile                    # Production multi-stage, non-root Alpine container build
-├── docker-compose.yml            # PostgreSQL 16 + Redis 7 + Watchdog orchestration
+├── docker-compose.yml            # PostgreSQL 16 + Redis 7 + Watchtower orchestration
 ├── FUNDING.json                  # Drips Wave & Stellar Community Fund metadata
 ├── LICENSE                       # Apache 2.0 Open Source License
 ├── package.json                  # Scripts, production dependencies, and engine requirements
@@ -173,6 +173,7 @@ soroban-watchtower-backend/
 │   ├── config/                   # Zod environment validation (`env.ts`)
 │   ├── db/                       # Prisma client singleton & AES-256-GCM encryption
 │   ├── decoder/                  # Binary XDR ScVal parser & BigInt safe arithmetic
+│   ├── defender/                 # Automated on-chain incident response & Guardian KeyVault
 │   ├── detectors/                # Pluggable detector rules (Stateless & Windowed)
 │   │   ├── detectorRunner.ts     # Multi-rule evaluator & alert dispatcher
 │   │   ├── stateless/            # Single-event threshold & pause detectors
@@ -189,7 +190,9 @@ soroban-watchtower-backend/
 │   │   ├── ssrfValidator.ts      # SSRF defense with asynchronous DNS validation
 │   │   ├── webhook.ts            # Custom webhook dispatcher with HMAC signatures
 │   │   ├── discord.ts            # Discord webhook with color-coded severity embeds
-│   │   ├── telegram.ts           # Telegram Bot API dispatcher
+│   │   ├── telegram.ts           # Telegram Bot API dispatcher (MarkdownV2 escaped)
+│   │   ├── slack.ts              # Slack Block Kit webhook dispatcher
+│   │   ├── pagerduty.ts          # PagerDuty Events API v2 incident dispatcher
 │   │   └── verifyDispatch.ts     # Interactive CLI tool for live alert verification
 │   ├── observability/            # Production observability & process lifecycle
 │   │   ├── metrics.ts            # Prometheus metrics registry (counters, gauges, histograms)
@@ -202,12 +205,14 @@ soroban-watchtower-backend/
 │   │   └── alertWorker.ts        # BullMQ worker consumer with exponential backoff
 │   ├── server/                   # Fastify HTTP service, Swagger UI, and routes
 │   │   ├── server.ts             # Fastify setup, plugins, and route registration
+│   │   ├── auth/                 # API Key authentication & RBAC scope middleware
+│   │   ├── streaming/            # Real-time Server-Sent Events (SSE) push bus
 │   │   ├── errorHandlers.ts      # RFC 7807 problem details error formatter
 │   │   ├── healthRoutes.ts       # Multi-tier health probes (/healthz, /livez, /readyz)
-│   │   └── routes/               # API v1 routes (contracts, rules, telemetry, alerts)
+│   │   └── routes/               # API v1 routes (contracts, rules, events, telemetry, alerts, defender, stream, api-keys)
 │   └── types/                    # Shared TypeScript domain interfaces
 └── tests/
-    └── unit/                     # Comprehensive test suites (164 tests, 18 suites)
+    └── unit/                     # Comprehensive test suites (263 tests, 23 suites)
 ```
 
 ---
@@ -231,12 +236,12 @@ npm install
 ```
 
 ### Step 2: Test & Static Validation
-Verify codebase integrity using TypeScript strict typechecking and the 164-test Vitest suite:
+Verify codebase integrity using TypeScript strict typechecking and the 263-test Vitest suite:
 ```bash
 # Run strict TypeScript typecheck (tsc --noEmit)
 npm run typecheck
 
-# Execute all 18 unit and integration test suites (164 passing tests)
+# Execute all 23 unit and integration test suites (263 passing tests)
 npm test
 
 # Run tests with code coverage analysis
@@ -296,7 +301,7 @@ The workflow triggers on all pushes to `main`, `feature/*`, and `feat/*`, as wel
    - Matrix testing across **Node.js 20.x** and **Node.js 22.x**.
    - Generates Prisma client with dummy connection credentials.
    - Executes strict static typecheck (`npm run typecheck`).
-   - Executes 164 Vitest tests covering all subsystems (`npm test`).
+   - Executes 263 Vitest tests across 23 suites covering all subsystems (`npm test`).
    - Executes production TypeScript compilation (`npm run build`).
 3. **`container-build`**:
    - Sets up Docker Buildx and builds the multi-stage production Docker image (`docker build -t soroban-watchtower-backend:ci .`).
@@ -404,7 +409,7 @@ Metrics are exported in Prometheus text exposition format on `GET /metrics`:
 ### Recommended Prometheus Alerting Rules
 ```yaml
 groups:
-  - name: soroban_watchdog_alerts
+  - name: soroban_watchtower_alerts
     rules:
       - alert: SorobanPollerLagCritical
         expr: soroban_poller_lag_ledgers > 30
@@ -412,7 +417,7 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "Soroban Watchdog is falling behind on contract {{ $labels.contract_id }}"
+          summary: "Soroban Watchtower is falling behind on contract {{ $labels.contract_id }}"
 
       - alert: SorobanDeadLetterSpike
         expr: rate(soroban_failed_events_total[5m]) > 0.1
@@ -454,10 +459,26 @@ Interactive OpenAPI/Swagger documentation is hosted at `http://localhost:4000/do
 | `DELETE` | `/api/v1/channels/:id` | Delete notification channel. |
 | `GET` | `/api/v1/alerts` | Paginated query of triggered alerts with filters (`severity`, `ruleId`, `contractId`). |
 | `GET` | `/api/v1/alerts/:id` | Retrieve single alert detail with channel dispatch logs. |
+| `GET` | `/api/v1/events` | Paginated query of historical decoded Soroban contract events. |
+| `GET` | `/api/v1/events/:id` | Retrieve a single decoded contract event by ID. |
 | `GET` | `/api/v1/telemetry/:contractId` | **Zero-Chain-Roundtrip** in-memory telemetry, velocity, and frequency summary. |
 | `GET` | `/api/v1/failed-events` | Query dead-letter quarantined events. |
 | `POST` | `/api/v1/failed-events/:id/replay` | Manually re-evaluate and replay a single failed event. |
 | `POST` | `/api/v1/failed-events/:id/discard` | Mark a failed event as discarded. |
+
+### Automated Defender, SSE Streaming & API Key Endpoints
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/v1/defender/status` | Inspect Guardian KeyVault readiness, public key, and active Defender configuration. |
+| `GET` | `/api/v1/defender/executions` | List automated on-chain defensive action executions and circuit-breaker history. |
+| `POST` | `/api/v1/defender/simulate` | Dry-run simulate a defensive contract invocation (e.g. `pause`) without broadcasting. |
+| `GET` | `/api/v1/stream/alerts` | Real-time Server-Sent Events (SSE) push stream of triggered security alerts. |
+| `GET` | `/api/v1/stream/events` | Real-time SSE push stream of decoded Soroban contract events. |
+| `GET` | `/api/v1/stream/telemetry` | Real-time SSE push stream of live telemetry snapshots. |
+| `GET` | `/api/v1/stream/stats` | Inspect active SSE client connections and stream bus statistics. |
+| `GET` | `/api/v1/api-keys` | List issued API keys with prefixes, scopes, and metadata (hashes omitted). |
+| `POST` | `/api/v1/api-keys` | Generate a new scoped API key (plaintext returned once on creation). |
+| `DELETE` | `/api/v1/api-keys/:id` | Revoke an active API key immediately. |
 
 ---
 
@@ -482,7 +503,7 @@ All settings are validated at boot time via **Zod** (`src/config/env.ts`):
 
 ## 12. Grant, Protocol & Funding Alignment
 
-Soroban Watchdog is designed as critical public-good infrastructure for the Stellar Soroban ecosystem.
+Soroban Watchtower is designed as critical public-good infrastructure for the Stellar Soroban ecosystem.
 
 - **Drips Wave Approved**: The repository adheres strictly to Drips Wave maintainer standards. See [`docs/DRIPS_WAVE_ROADMAP.md`](./docs/DRIPS_WAVE_ROADMAP.md) for the maintainer checklist and tiered contributor issue catalog (Trivial, Medium, and High complexity tasks).
 - **Stellar Community Fund (SCF)**: Application track under Developer Tooling & Infrastructure.
@@ -496,7 +517,7 @@ Soroban Watchdog is designed as critical public-good infrastructure for the Stel
 ### Q: Why is `soroban_poller_lag_ledgers` increasing?
 1. Inspect the poller logs (`npm run dev:ingest` or check container logs).
 2. Verify that the Soroban RPC node (`SOROBAN_RPC_URL`) is responding and not returning HTTP 429.
-3. If the watchdog was offline for a prolonged period, the backlog fast-forwarding mechanism will automatically catch up without sleeping between batches until `lag = 0`.
+3. If Watchtower was offline for a prolonged period, the backlog fast-forwarding mechanism will automatically catch up without sleeping between batches until `lag = 0`.
 
 ### Q: How do I recover events from the dead-letter quarantine table?
 If malformed events were quarantined in `FailedEvent`:
