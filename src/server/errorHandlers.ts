@@ -2,6 +2,8 @@ import { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 import { ZodError } from 'zod';
 import { logger } from '../observability/logger.js';
 
+export const ERROR_TYPE_BASE = 'https://soroban-watchtower.io/errors';
+
 export interface ProblemDetails {
   type: string;
   title: string;
@@ -31,7 +33,7 @@ export function handleFastifyError(
     }));
 
     const response: ProblemDetails = {
-      type: 'https://soroban-watchdog.io/errors/validation-error',
+      type: `${ERROR_TYPE_BASE}/validation-error`,
       title: 'Invalid Request Payload or Parameters',
       status: 400,
       detail: 'One or more fields failed validation checks.',
@@ -52,7 +54,7 @@ export function handleFastifyError(
     }));
 
     const response: ProblemDetails = {
-      type: 'https://soroban-watchdog.io/errors/validation-error',
+      type: `${ERROR_TYPE_BASE}/validation-error`,
       title: 'Schema Validation Error',
       status: 400,
       detail: error.message,
@@ -68,7 +70,7 @@ export function handleFastifyError(
   // 3. Prisma Record Not Found (P2025)
   if ((error as any).code === 'P2025') {
     const response: ProblemDetails = {
-      type: 'https://soroban-watchdog.io/errors/resource-not-found',
+      type: `${ERROR_TYPE_BASE}/resource-not-found`,
       title: 'Resource Not Found',
       status: 404,
       detail: 'The requested resource does not exist.',
@@ -84,7 +86,7 @@ export function handleFastifyError(
   if ((error as any).code === 'P2002') {
     const fields = (error as any).meta?.target || [];
     const response: ProblemDetails = {
-      type: 'https://soroban-watchdog.io/errors/conflict',
+      type: `${ERROR_TYPE_BASE}/conflict`,
       title: 'Unique Constraint Violation',
       status: 409,
       detail: `A record with matching unique fields already exists: ${fields.join(', ')}`,
@@ -100,7 +102,7 @@ export function handleFastifyError(
   if ((error as any).code === 'P2003') {
     const field = (error as any).meta?.field_name || 'referenced resource';
     const response: ProblemDetails = {
-      type: 'https://soroban-watchdog.io/errors/invalid-reference',
+      type: `${ERROR_TYPE_BASE}/invalid-reference`,
       title: 'Invalid Foreign Key Reference',
       status: 400,
       detail: `The referenced entity does not exist (${field}).`,
@@ -127,12 +129,12 @@ export function handleFastifyError(
 
   const errorType =
     statusCode === 401
-      ? 'https://soroban-watchdog.io/errors/unauthorized'
+      ? `${ERROR_TYPE_BASE}/unauthorized`
       : statusCode === 403
-      ? 'https://soroban-watchdog.io/errors/forbidden'
+      ? `${ERROR_TYPE_BASE}/forbidden`
       : statusCode === 404
-      ? 'https://soroban-watchdog.io/errors/resource-not-found'
-      : 'https://soroban-watchdog.io/errors/internal-server-error';
+      ? `${ERROR_TYPE_BASE}/resource-not-found`
+      : `${ERROR_TYPE_BASE}/internal-server-error`;
 
   const errorTitle =
     statusCode === 401

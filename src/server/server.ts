@@ -9,7 +9,7 @@ import { config } from '../config/env.js';
 import { logger } from '../observability/logger.js';
 import { metrics, httpRequestsTotal, httpRequestDuration } from '../observability/metrics.js';
 import { requestIdPlugin } from '../observability/requestId.js';
-import { handleFastifyError } from './errorHandlers.js';
+import { ERROR_TYPE_BASE, handleFastifyError } from './errorHandlers.js';
 
 import { healthRoutes, RedisPingable } from './healthRoutes.js';
 import { contractRoutes } from './routes/contracts.js';
@@ -163,7 +163,7 @@ export async function buildServer(options: ServerOptions = {}): Promise<FastifyI
   fastify.setErrorHandler(handleFastifyError);
   fastify.setNotFoundHandler((request, reply) => {
     reply.status(404).header('Content-Type', 'application/problem+json').send({
-      type: 'https://soroban-watchdog.io/errors/resource-not-found',
+      type: `${ERROR_TYPE_BASE}/resource-not-found`,
       title: 'Not Found',
       status: 404,
       detail: `Route ${request.method} ${request.url} not found.`,

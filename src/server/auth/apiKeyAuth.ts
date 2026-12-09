@@ -185,7 +185,7 @@ export function requireAuth(options: RequireAuthOptions = {}) {
         .status(401)
         .header('Content-Type', 'application/problem+json')
         .send({
-          type: 'https://soroban-watchdog.io/errors/unauthorized',
+          type: 'https://soroban-watchtower.io/errors/unauthorized',
           title: 'Unauthorized',
           status: 401,
           detail: "API key required. Provide via 'x-api-key' header, 'Authorization: Bearer <key>', or '?api_key=' parameter.",
@@ -205,7 +205,7 @@ export function requireAuth(options: RequireAuthOptions = {}) {
         .status(401)
         .header('Content-Type', 'application/problem+json')
         .send({
-          type: 'https://soroban-watchdog.io/errors/unauthorized',
+          type: 'https://soroban-watchtower.io/errors/unauthorized',
           title: 'Unauthorized',
           status: 401,
           detail: 'Invalid or inactive API key provided.',
@@ -227,7 +227,7 @@ export function requireAuth(options: RequireAuthOptions = {}) {
           .status(403)
           .header('Content-Type', 'application/problem+json')
           .send({
-            type: 'https://soroban-watchdog.io/errors/forbidden',
+            type: 'https://soroban-watchtower.io/errors/forbidden',
             title: 'Forbidden',
             status: 403,
             detail: `Insufficient permissions. Required scope(s): ${options.scopes.join(', ')}`,

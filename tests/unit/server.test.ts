@@ -99,6 +99,7 @@ describe('Fastify REST API Server & Health Routes (src/server)', () => {
     expect(response.statusCode).toBe(404);
     expect(response.headers['content-type']).toContain('application/problem+json');
     const body = JSON.parse(response.body);
+    expect(body.type).toBe('https://soroban-watchtower.io/errors/resource-not-found');
     expect(body.status).toBe(404);
     expect(body.title).toBe('Not Found');
     expect(body.instance).toBe('/non-existent-route');

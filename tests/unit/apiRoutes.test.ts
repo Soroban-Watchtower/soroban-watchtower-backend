@@ -125,7 +125,7 @@ describe('Fastify REST API Subsystem (src/server/routes)', () => {
 
       expect(response.statusCode).toBe(400);
       const body = JSON.parse(response.body);
-      expect(body.type).toBe('https://soroban-watchdog.io/errors/validation-error');
+      expect(body.type).toBe('https://soroban-watchtower.io/errors/validation-error');
       expect(body.invalidParams).toBeDefined();
       expect(body.invalidParams.some((p: any) => p.field === 'id')).toBe(true);
     });
@@ -141,7 +141,7 @@ describe('Fastify REST API Subsystem (src/server/routes)', () => {
 
       expect(response.statusCode).toBe(400);
       const body = JSON.parse(response.body);
-      expect(body.type).toBe('https://soroban-watchdog.io/errors/validation-error');
+      expect(body.type).toBe('https://soroban-watchtower.io/errors/validation-error');
       expect(body.invalidParams.some((p: any) => p.field === 'name')).toBe(true);
     });
   });
@@ -202,7 +202,7 @@ describe('Fastify REST API Subsystem (src/server/routes)', () => {
 
       expect(response.statusCode).toBe(400);
       const body = JSON.parse(response.body);
-      expect(body.type).toBe('https://soroban-watchdog.io/errors/validation-error');
+      expect(body.type).toBe('https://soroban-watchtower.io/errors/validation-error');
       expect(body.invalidParams.some((p: any) => p.field === 'detectorType')).toBe(true);
     });
 
@@ -332,7 +332,7 @@ describe('Fastify REST API Subsystem (src/server/routes)', () => {
 
       expect(response.statusCode).toBe(400);
       const body = JSON.parse(response.body);
-      expect(body.type).toBe('https://soroban-watchdog.io/errors/validation-error');
+      expect(body.type).toBe('https://soroban-watchtower.io/errors/validation-error');
     });
   });
 
@@ -431,7 +431,7 @@ describe('Fastify REST API Subsystem (src/server/routes)', () => {
 
       expect(response.statusCode).toBe(404);
       const body = JSON.parse(response.body);
-      expect(body.type).toBe('https://soroban-watchdog.io/errors/resource-not-found');
+      expect(body.type).toBe('https://soroban-watchtower.io/errors/resource-not-found');
     });
   });
 

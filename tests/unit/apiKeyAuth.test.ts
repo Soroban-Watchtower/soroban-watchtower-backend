@@ -222,7 +222,7 @@ describe('Secured API Key Gateway & Role-Based Authorization (src/server/auth)',
 
       expect(res.statusCode).toBe(401);
       const body = JSON.parse(res.body);
-      expect(body.type).toBe('https://soroban-watchdog.io/errors/unauthorized');
+      expect(body.type).toBe('https://soroban-watchtower.io/errors/unauthorized');
       expect(body.title).toBe('Unauthorized');
       expect(body.status).toBe(401);
     });
@@ -238,7 +238,7 @@ describe('Secured API Key Gateway & Role-Based Authorization (src/server/auth)',
 
       expect(res.statusCode).toBe(401);
       const body = JSON.parse(res.body);
-      expect(body.type).toBe('https://soroban-watchdog.io/errors/unauthorized');
+      expect(body.type).toBe('https://soroban-watchtower.io/errors/unauthorized');
     });
 
     it('should allow master API key to access protected routes with wildcard scope', async () => {
@@ -301,7 +301,7 @@ describe('Secured API Key Gateway & Role-Based Authorization (src/server/auth)',
 
       expect(res.statusCode).toBe(403);
       const body = JSON.parse(res.body);
-      expect(body.type).toBe('https://soroban-watchdog.io/errors/forbidden');
+      expect(body.type).toBe('https://soroban-watchtower.io/errors/forbidden');
       expect(body.title).toBe('Forbidden');
       expect(body.detail).toContain('admin:channels');
     });

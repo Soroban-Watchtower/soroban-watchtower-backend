@@ -278,7 +278,7 @@ describe('Automated On-Chain Incident Response & Defense Subsystem (src/defender
 
       expect(res.statusCode).toBe(400);
       const body = JSON.parse(res.body);
-      expect(body.type).toBe('https://soroban-watchdog.io/errors/validation-error');
+      expect(body.type).toBe('https://soroban-watchtower.io/errors/validation-error');
     });
   });
 });

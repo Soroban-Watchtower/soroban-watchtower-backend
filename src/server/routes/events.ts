@@ -93,7 +93,7 @@ export const eventRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) 
 
     if (!event) {
       return reply.status(404).send({
-        type: 'https://soroban-watchdog.io/errors/resource-not-found',
+        type: 'https://soroban-watchtower.io/errors/resource-not-found',
         title: 'Not Found',
         status: 404,
         detail: `Event '${id}' not found.`,
